@@ -43,13 +43,13 @@ $profiles = @(
     [pscustomobject]@{
         Id = 'cgal'
         Package = 'CGAL'
-        Version = '6.2'
+        Version = '6.2.1'
         NativeLibrary = 'ted_toolkit_cpp_bindings_cgal.dll'
     },
     [pscustomobject]@{
         Id = 'manifold'
         Package = 'manifold'
-        Version = '3.5.2'
+        Version = '3.5.5'
         NativeLibrary = 'ted_toolkit_cpp_bindings_manifold.dll'
     },
     [pscustomobject]@{

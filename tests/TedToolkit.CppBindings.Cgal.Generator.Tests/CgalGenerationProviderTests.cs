@@ -92,7 +92,7 @@ internal sealed class CgalGenerationProviderTests
         var vcpkgPackageHeaders = EnumerateVcpkgPackageHeaders();
 
         await Assert.That(firstProvider.Profile.ProfileId).IsEqualTo("epick-windows-v2");
-        await Assert.That(firstProvider.Profile.CgalVersion).IsEqualTo("6.2");
+        await Assert.That(firstProvider.Profile.CgalVersion).IsEqualTo("6.2.1");
         await Assert.That(firstProvider.Inventory.Sources.Select(static item => item.Header))
             .IsEquivalentTo(independentlyEnumeratedHeaders);
         await Assert.That(firstProvider.Inventory.Sources.Select(static item => item.Header))
@@ -124,10 +124,10 @@ internal sealed class CgalGenerationProviderTests
             item.NativeSignature.Contains("CGAL::do_overlap", StringComparison.Ordinal))).IsTrue();
         await Assert.That(firstProvider.Inventory.Candidates.Any(static item => item.Kind is
             "Namespace" or "FunctionTemplate" or "ClassTemplate" or "TemplateTypeParameter")).IsFalse();
-        await Assert.That(firstProvider.Inventory.Toolchain.Cgal).IsEqualTo("6.2");
+        await Assert.That(firstProvider.Inventory.Toolchain.Cgal).IsEqualTo("6.2.1");
         await Assert.That(firstProvider.Inventory.Toolchain.CgalAbi).IsNotEmpty();
         await Assert.That(firstProvider.Inventory.Toolchain.CMake).IsEqualTo("4.4.3");
-        await Assert.That(firstProvider.Inventory.Toolchain.Msvc).IsEqualTo("14.51.36231");
+        await Assert.That(firstProvider.Inventory.Toolchain.Msvc).IsEqualTo("14.52.37025");
         await Assert.That(Hash(firstManaged)).IsEqualTo(Hash(secondManaged));
         await Assert.That(Hash(firstNative)).IsEqualTo(Hash(secondNative));
         await Assert.That(firstPlan.NativeExports.SequenceEqual(secondPlan.NativeExports, StringComparer.Ordinal)).IsTrue();
@@ -193,11 +193,11 @@ internal sealed class CgalGenerationProviderTests
     [Test]
     public async Task Should_require_the_exact_selected_native_version_Async()
     {
-        var provider = CreateProvider(nativeLibraryVersion: new Version(6, 2));
+        var provider = CreateProvider(nativeLibraryVersion: new Version(6, 2, 1));
         var plan = await provider.CreatePlanAsync(CancellationToken.None).ConfigureAwait(false);
         var native = await RenderAsync(plan.CppSources).ConfigureAwait(false);
 
-        await Assert.That(native["CMakeLists.txt"]).Contains("find_package(CGAL 6.2 EXACT CONFIG REQUIRED)");
+        await Assert.That(native["CMakeLists.txt"]).Contains("find_package(CGAL 6.2.1 EXACT CONFIG REQUIRED)");
         var outputRoot = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
         try
         {
@@ -354,7 +354,7 @@ internal sealed class CgalGenerationProviderTests
         }
 
         await Assert.That(current.ProfileId).IsEqualTo("epick-windows-v2");
-        await Assert.That(current.Toolchain.Msvc).IsEqualTo("14.51.36231");
+        await Assert.That(current.Toolchain.Msvc).IsEqualTo("14.52.37025");
         await Assert.That(legacy.ProfileId).IsEqualTo("epick-windows-v1");
         await Assert.That(legacy.Toolchain.Msvc).IsEqualTo("14.51.36230");
         await Assert.That(failure).IsNotNull();

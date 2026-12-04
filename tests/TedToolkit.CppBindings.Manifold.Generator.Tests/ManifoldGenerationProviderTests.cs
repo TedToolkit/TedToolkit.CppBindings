@@ -35,7 +35,7 @@ internal sealed class ManifoldGenerationProviderTests
         var firstNative = await RenderAsync(first.CppSources).ConfigureAwait(false);
         var secondNative = await RenderAsync(second.CppSources).ConfigureAwait(false);
 
-        await Assert.That(firstProvider.Profile.ProfileId).IsEqualTo("manifold-3.5.2-windows-v2");
+        await Assert.That(firstProvider.Profile.ProfileId).IsEqualTo("manifold-3.5.5-windows-v2");
         await Assert.That(firstProvider).IsAssignableTo<SemanticGenerationProvider>();
         await Assert.That(first.NativeExports.Count).IsEqualTo(9);
         string[] expectedExports =
@@ -121,7 +121,7 @@ internal sealed class ManifoldGenerationProviderTests
         var outputRoot = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
         try
         {
-            var options = CreateVersionOptions(new(3, 5, 2), outputRoot);
+            var options = CreateVersionOptions(new(3, 5, 5), outputRoot);
             var plan = await provider.CreatePlanAsync(options, CancellationToken.None).ConfigureAwait(false);
             var native = await RenderAsync(plan.CppSources).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(options.CSharpFolder.FullName, "stale.txt"), "managed")
@@ -142,7 +142,7 @@ internal sealed class ManifoldGenerationProviderTests
             }
 
             await Assert.That(native["CMakeLists.txt"])
-                .Contains("find_package(manifold 3.5.2 EXACT CONFIG REQUIRED)");
+                .Contains("find_package(manifold 3.5.5 EXACT CONFIG REQUIRED)");
             await Assert.That(failure).IsNotNull();
             await Assert.That(failure!.Message).Contains("does not match finite profile");
             await Assert.That(await File.ReadAllTextAsync(
@@ -242,13 +242,13 @@ internal sealed class ManifoldGenerationProviderTests
         {
             ["missing-root"] = "Manifold public headers were not found",
             ["missing-status"] = "installed-package status file",
-            ["missing-status-package"] = "Expected installed Manifold 3.5.2",
+            ["missing-status-package"] = "Expected installed Manifold 3.5.5",
             ["missing-list"] = "found 0 candidate(s)",
-            ["wrong-version"] = "Expected installed Manifold 3.5.2",
-            ["wrong-architecture"] = "Expected installed Manifold 3.5.2",
-            ["not-installed-status"] = "Expected installed Manifold 3.5.2",
-            ["nonzero-port-version"] = "Expected installed Manifold 3.5.2",
-            ["duplicate-status"] = "Expected installed Manifold 3.5.2",
+            ["wrong-version"] = "Expected installed Manifold 3.5.5",
+            ["wrong-architecture"] = "Expected installed Manifold 3.5.5",
+            ["not-installed-status"] = "Expected installed Manifold 3.5.5",
+            ["nonzero-port-version"] = "Expected installed Manifold 3.5.5",
+            ["duplicate-status"] = "Expected installed Manifold 3.5.5",
             ["wrong-list-identity"] = "found 0 candidate(s)",
             ["ambiguous"] = "found 2 candidate(s)",
             ["empty"] = "contains no public headers",
@@ -403,7 +403,7 @@ internal sealed class ManifoldGenerationProviderTests
                 "installed",
                 "vcpkg",
                 "info",
-                "manifold_3.5.2_x64-windows.list"))
+                "manifold_3.5.5_x64-windows.list"))
             .Select(static line => line.Replace('\\', '/'))
             .Where(static line => line.StartsWith("x64-windows/include/manifold/", StringComparison.Ordinal)
                 && line is not [.., '/'])
@@ -454,11 +454,11 @@ internal sealed class ManifoldGenerationProviderTests
         File.WriteAllText(Path.Combine(includeRoot, "outside.h"), "");
         File.WriteAllText(
             Path.Combine(root.FullName, "installed", "vcpkg", "status"),
-            "Package: manifold\nVersion: 3.5.2\nArchitecture: x64-windows\nStatus: install ok installed\n\n");
+            "Package: manifold\nVersion: 3.5.5\nArchitecture: x64-windows\nStatus: install ok installed\n\n");
         var headers = Directory.EnumerateFiles(manifoldRoot, "*", SearchOption.AllDirectories)
             .Select(path => "x64-windows/include/" + Path.GetRelativePath(includeRoot, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal);
-        File.WriteAllLines(Path.Combine(infoRoot, "manifold_3.5.2_x64-windows.list"), headers);
+        File.WriteAllLines(Path.Combine(infoRoot, "manifold_3.5.5_x64-windows.list"), headers);
         return root;
     }
 
@@ -477,7 +477,7 @@ internal sealed class ManifoldGenerationProviderTests
         }
 
         Directory.CreateDirectory(infoRoot);
-        var statusVersion = scenario == "wrong-version" ? "3.5.1" : "3.5.2";
+        var statusVersion = scenario == "wrong-version" ? "3.5.1" : "3.5.5";
         var architecture = scenario == "wrong-architecture" ? "arm64-windows" : "x64-windows";
         var status = scenario == "not-installed-status" ? "purge ok not-installed" : "install ok installed";
         var portVersion = scenario == "nonzero-port-version" ? "Port-Version: 1\n" : "";
@@ -503,8 +503,8 @@ internal sealed class ManifoldGenerationProviderTests
             }
 
             var listName = scenario == "wrong-list-identity"
-                ? "manifold_3.5.2_arm64-windows.list"
-                : "manifold_3.5.2_x64-windows.list";
+                ? "manifold_3.5.5_arm64-windows.list"
+                : "manifold_3.5.5_x64-windows.list";
             File.WriteAllText(Path.Combine(infoRoot, listName), headers);
             if (scenario == "ambiguous")
             {

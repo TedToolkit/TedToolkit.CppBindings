@@ -1,0 +1,6 @@
+# Match the built-in x64-windows triplet and use CI's selected MSVC toolset.
+set(VCPKG_TARGET_ARCHITECTURE x64)
+set(VCPKG_CRT_LINKAGE dynamic)
+set(VCPKG_LIBRARY_LINKAGE dynamic)
+set(VCPKG_PROVIDED_FORTRAN ON)
+set(VCPKG_PLATFORM_TOOLSET_VERSION "$ENV{CPPBINDINGS_MSVC_TOOLSET}")

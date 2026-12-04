@@ -314,6 +314,13 @@ internal static partial class CgalProfileDiscovery
 
     private static string ReadMsvcToolsetVersion()
     {
+        var selectedToolset = Environment.GetEnvironmentVariable("VCToolsInstallDir");
+        if (!string.IsNullOrWhiteSpace(selectedToolset)
+            && File.Exists(Path.Combine(selectedToolset, "bin", "Hostx64", "x64", "cl.exe")))
+        {
+            return Path.GetFileName(Path.TrimEndingDirectorySeparator(selectedToolset));
+        }
+
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft Visual Studio");
         var compiler = Directory.EnumerateFiles(root, "cl.exe", SearchOption.AllDirectories)
             .Where(static path => path.Contains("\\VC\\Tools\\MSVC\\", StringComparison.OrdinalIgnoreCase)

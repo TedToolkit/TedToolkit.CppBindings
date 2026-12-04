@@ -130,7 +130,6 @@ internal sealed record ProviderDescriptor(
                 {
                     ["Manifold.txt"] = "installed/x64-windows/share/manifold/copyright",
                     ["Clipper2.txt"] = "installed/x64-windows/share/clipper2/copyright",
-                    ["TBB.txt"] = "installed/x64-windows/share/tbb/copyright",
                 }),
             "fcl" => new(
                 "fcl",
