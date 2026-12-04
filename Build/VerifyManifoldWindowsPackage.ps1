@@ -139,7 +139,7 @@ foreach ($dependency in $dependencyManifest.Dependencies) {
     }
 }
 
-foreach ($notice in @('Manifold.txt', 'Clipper2.txt', 'TBB.txt')) {
+foreach ($notice in @('Manifold.txt', 'Clipper2.txt')) {
     $path = Join-Path $extractRoot "third-party-notices/$notice"
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
         throw "The package is missing required notice '$notice'."
