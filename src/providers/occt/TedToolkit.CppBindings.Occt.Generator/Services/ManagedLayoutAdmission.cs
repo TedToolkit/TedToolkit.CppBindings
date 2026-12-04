@@ -15,7 +15,7 @@ namespace TedToolkit.CppBindings.Occt.Generator.Services;
 internal static class ManagedLayoutAdmission
 {
     /// <summary>
-    /// Rejects unrepresentable alignment and affected typed members while retaining exact opaque storage.
+    /// Rejects unrepresentable alignment and unsupported typed members while retaining exact opaque storage.
     /// </summary>
     /// <param name="records">Records with completed native layout evidence.</param>
     /// <param name="diagnostics">Destination for native-identity-based rejection reasons.</param>
@@ -35,7 +35,8 @@ internal static class ManagedLayoutAdmission
         foreach (var record in admitted)
         {
             record.FieldModels = record.FieldModels.Where(field =>
-                KeepMember(record, $"field {field.Name}", field.Type.ReferencedRecord, rejected, diagnostics)).ToArray();
+                KeepMember(record, $"field {field.Name}", GetUnsupportedTypeReason(field.Type, rejected), diagnostics))
+                .ToArray();
             record.MethodModels = record.MethodModels.Where(method =>
                 KeepOperation(record, method, rejected, diagnostics)).ToArray();
         }
@@ -77,27 +78,43 @@ internal static class ManagedLayoutAdmission
         HashSet<RecordModel> rejected,
         List<string> diagnostics)
     {
-        var dependency = method.Parameters.Select(static parameter => parameter.Type.ReferencedRecord)
-            .Prepend(method.ReturnType.ReferencedRecord)
-            .FirstOrDefault(candidate => candidate is not null && rejected.Contains(candidate));
+        var reason = method.Parameters.Select(static parameter => parameter.Type)
+            .Prepend(method.ReturnType)
+            .Select(type => GetUnsupportedTypeReason(type, rejected))
+            .FirstOrDefault(static candidate => candidate is not null);
         return KeepMember(record, $"operation {method.MethodName} ({method.NativeExportName})",
-            dependency, rejected, diagnostics);
+            reason, diagnostics);
+    }
+
+    private static string? GetUnsupportedTypeReason(TypeModel type, HashSet<RecordModel> rejected)
+    {
+        if (type.ReferencedRecord is not { } dependency)
+        {
+            return null;
+        }
+
+        if (rejected.Contains(dependency))
+        {
+            return $"required type {dependency.Type.CppTypeName} has no supported managed representation";
+        }
+
+        return type.IsIntrusiveHandle && !dependency.UsesIntrusiveReferenceCounting
+            ? $"handle target {dependency.Type.CppTypeName} does not derive from Standard_Transient"
+            : null;
     }
 
     private static bool KeepMember(
         RecordModel record,
         string member,
-        RecordModel? dependency,
-        HashSet<RecordModel> rejected,
+        string? reason,
         List<string> diagnostics)
     {
-        if (dependency is null || !rejected.Contains(dependency))
+        if (reason is null)
         {
             return true;
         }
 
-        diagnostics.Add($"{member} in {record.Type.CppTypeName}: required type {dependency.Type.CppTypeName} "
-            + "has no supported managed representation; member omitted.");
+        diagnostics.Add($"{member} in {record.Type.CppTypeName}: {reason}; member omitted.");
         return false;
     }
 }
