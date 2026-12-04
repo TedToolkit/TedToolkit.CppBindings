@@ -18,13 +18,25 @@ this Runtime does not embed or transitively deliver analyzer assets.
   a non-null native address and matching non-throwing release callback without retaining it again.
   Assignment aliases the same owner; disposal/finalization calls the callback at most once.
 - Lowercase `handle<T>` is pointer-sized non-owning storage matching native
-  `opencascade::handle<T>`. Its only public member is non-owning `ref T Value`; it has no ownership,
-  constructor, conversion, raw-pointer, retain, release, or disposal API.
+  `opencascade::handle<T>`. It exposes non-owning `ref T Value` and implicit conversions from a
+  live `Handle<T>` or a native `T*`. Both conversions store the `Standard_Transient` subobject
+  address. Bindings generated with offset metadata support nonzero base offsets. The caller
+  keeps the target alive through every use of the lowercase value and its copies.
 
-`Handle<T>.Value` checks disposal; lowercase storage does not supply owner liveness checks.
-Both references remain subject to the original C++ owner's lifetime and invalidation rules.
-Neither access extends native lifetime, and neither permits use after or concurrently with disposal.
+`Handle<T>.Value` checks disposal. Both views remain subject to the original C++ owner's lifetime
+and invalidation rules.
 Keep the producing native module loaded until all owned callbacks have completed.
+
+An OCCT Windows consumer can pass a display connection while the display owner is in scope.
+Omit the call-site `in` to let the compiler convert the owner to a temporary lowercase value.
+The driver is disposed first at the end of the scope.
+
+```csharp
+using TedToolkit.CppBindings.Occt;
+
+using var display = Aspect_DisplayConnection.Create();
+using var driver = OpenGl_GraphicDriver.Create(display, false);
+```
 
 `Handle<T>` implements generic `ICppOwner<T>` for access metadata, but generated OCCT operations
 use separate direct `Handle<T>` and `in handle<T>` receiver overloads, not a common interface

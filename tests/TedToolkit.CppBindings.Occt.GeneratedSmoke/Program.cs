@@ -114,6 +114,14 @@ if (!rejectedDisposedOwner)
     throw new InvalidOperationException("Owning receiver accepted a disposed native owner.");
 }
 
+using var display = Aspect_DisplayConnection.Create();
+using var driver = OpenGl_GraphicDriver.Create(display, false);
+ref readonly var driverDisplay = ref Graphic3d_GraphicDriverExtensions.GetDisplayConnection(driver);
+if (!Unsafe.AreSame(ref display.Value, ref driverDisplay.Value))
+{
+    throw new InvalidOperationException("The OpenGL driver did not receive the borrowed display connection.");
+}
+
 MemoryBrepProbe.Run();
 Console.WriteLine("Generated value, Owned, Handle, borrowed receiver, inheritance, and error smoke passed.");
 

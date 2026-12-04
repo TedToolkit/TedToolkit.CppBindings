@@ -15,4 +15,14 @@ namespace TedToolkit.CppBindings.Occt;
 /// This marker classifies native representation only. It does not own the represented object and
 /// exposes no retain, release, or disposal behavior.
 /// </remarks>
-public interface IStandard_Transient;
+public interface IStandard_Transient
+{
+    /// <summary>
+    /// Gets the byte offset from the native target to the base subobject held by an OCCT handle.
+    /// </summary>
+    /// <returns>The base offset, or a negative value when a fixed offset is unavailable.</returns>
+    static virtual long GetNativeHandleBaseOffset()
+    {
+        return 0;
+    }
+}

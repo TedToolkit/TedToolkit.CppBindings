@@ -548,17 +548,18 @@ internal sealed class AddTest
         var qualifier = readOnly ? "const " : "";
         var nativeDeclaration = $$"""
             namespace opencascade { template<class T> struct handle { T* Pointer; }; }
+            struct Standard_Transient { int RefCount; };
             struct Node;
-            struct Leaf { int Value; };
-            struct Self { opencascade::handle<Self> Next; };
-            struct Storage {
+            struct Leaf : Standard_Transient { int Value; };
+            struct Self : Standard_Transient { opencascade::handle<Self> Next; };
+            struct Storage : Standard_Transient {
                 char Prefix;
                 {{qualifier}}opencascade::handle<Node> Head;
                 opencascade::handle<Leaf> Other;
                 Self SelfReference;
                 int Value;
             };
-            struct Node { {{tail}} Tail; int Value; };
+            struct Node : Standard_Transient { {{tail}} Tail; int Value; };
             """;
         using var translationUnit = ParseTranslationUnit(nativeDeclaration);
         var manager = CreateManager(new HandleTypeRule());
@@ -2286,6 +2287,36 @@ internal sealed class AddTest
             .IsEquivalentTo(["+=", "-=",]);
         await Assert.That(methods.All(static m => m.ReturnType.CppTypeName == "Value &")).IsTrue();
         await Assert.That(methods.All(static m => m.ReturnSelf)).IsTrue();
+    }
+
+    /// <summary>
+    /// Verifies an offset native base is emitted on the corresponding managed layout.
+    /// </summary>
+    /// <returns>A task representing the assertions.</returns>
+    [Test]
+    public async Task Should_emit_the_native_handle_base_offset_Async()
+    {
+        using var translationUnit = ParseTranslationUnit("""
+            struct FirstBase { virtual ~FirstBase(); long long Data; };
+            struct Standard_Transient { virtual ~Standard_Transient(); long long RefCount; };
+            struct OffsetTarget : FirstBase, Standard_Transient { long long Value; };
+            """, "__occt__/test.cpp");
+        var record = translationUnit.TranslationUnitDecl.CursorChildren.OfType<CXXRecordDecl>()
+            .Single(static item => item.Name == "OffsetTarget");
+        var model = CreateManager().Add(record);
+        var options = Microsoft.Extensions.Options.Options.Create(new OcctGenerationOptions()
+        {
+            CSharpNamespace = "OffsetProbe",
+            DeclOptions = [],
+            CSharpFolder = new(Path.GetTempPath()),
+            CppFolder = new(Path.GetTempPath()),
+        });
+        var code = await OcctEmitterFactory.Managed(model, options).GenerateAsync(CancellationToken.None)
+            .ConfigureAwait(false);
+
+        await Assert.That(model.IntrusiveHandleBaseOffset).IsEqualTo(16L);
+        await Assert.That(code).Contains("IStandard_Transient.GetNativeHandleBaseOffset()");
+        await Assert.That(code).Contains("return 16;");
     }
 
     /// <summary>

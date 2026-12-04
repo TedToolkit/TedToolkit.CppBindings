@@ -69,6 +69,7 @@ internal sealed class BindingSemanticGraphSnapshot
             DescriptionItems = CloneRootDescriptions(source.DescriptionItems),
             IsAbstract = source.IsAbstract,
             UsesIntrusiveReferenceCounting = source.UsesIntrusiveReferenceCounting,
+            IntrusiveHandleBaseOffset = source.IntrusiveHandleBaseOffset,
             RequiresStableAddress = source.RequiresStableAddress,
             SourceHeader = source.SourceHeader,
             UsesAllocatorPlacementNew = source.UsesAllocatorPlacementNew,

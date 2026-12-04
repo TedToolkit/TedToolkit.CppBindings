@@ -29,6 +29,9 @@ internal sealed class PublicSurfaceTests
         var handleType = typeof(handle<TestTransient>);
         var field = handleType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic).Single();
         var value = handleType.GetProperty(nameof(handle<TestTransient>.Value));
+        var genericParameter = typeof(handle<>).GetGenericArguments().Single();
+        var methods = handleType.GetMethods(
+            BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly);
 
         await Assert.That(handleType.IsValueType).IsTrue();
         await Assert.That(handleType.IsByRefLike).IsFalse();
@@ -37,12 +40,15 @@ internal sealed class PublicSurfaceTests
         await Assert.That(Unsafe.SizeOf<handle<TestTransient>>()).IsEqualTo(IntPtr.Size);
         await Assert.That(RuntimeHelpers.IsReferenceOrContainsReferences<handle<TestTransient>>()).IsFalse();
         await Assert.That(field.FieldType.IsPointer).IsTrue();
-        await Assert.That(field.FieldType.GetElementType()).IsEqualTo(typeof(TestTransient));
+        await Assert.That(field.FieldType.GetElementType()).IsEqualTo(typeof(byte));
         await Assert.That(value).IsNotNull();
         await Assert.That(value!.PropertyType).IsEqualTo(typeof(TestTransient).MakeByRefType());
-        await Assert.That(handleType.GetMethods(
-                BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
-            .Select(static method => method.Name)).IsEquivalentTo(["get_Value",]);
+        await Assert.That(genericParameter.GetGenericParameterConstraints()).Contains(typeof(IStandard_Transient));
+        await Assert.That(methods.Select(static method => method.Name))
+            .IsEquivalentTo(["get_Value", "op_Implicit", "op_Implicit",]);
+        await Assert.That(methods.Where(static method => method.Name == "op_Implicit")
+            .Select(static method => method.GetParameters().Single().ParameterType))
+            .IsEquivalentTo([typeof(Handle<TestTransient>), typeof(TestTransient).MakePointerType(),]);
     }
 
     /// <summary>
@@ -93,7 +99,8 @@ internal sealed class PublicSurfaceTests
         await Assert.That(handleType.GetFields(
                 BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
             .IsEmpty();
-        await Assert.That(typeof(IStandard_Transient).GetMembers()).IsEmpty();
+        await Assert.That(typeof(IStandard_Transient).GetMembers().Select(static member => member.Name))
+            .IsEquivalentTo([nameof(IStandard_Transient.GetNativeHandleBaseOffset),]);
         await Assert.That(typeof(ICppOwner<TestTransient>).GetProperties().Single().PropertyType)
             .IsEqualTo(typeof(TestTransient).MakeByRefType());
     }

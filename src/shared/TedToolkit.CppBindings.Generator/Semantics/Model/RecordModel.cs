@@ -55,6 +55,11 @@ public sealed class RecordModel
     public required bool UsesIntrusiveReferenceCounting { get; set; }
 
     /// <summary>
+    /// Gets or sets the byte offset to the intrusive handle base, or a negative value for unsupported layouts.
+    /// </summary>
+    public long IntrusiveHandleBaseOffset { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether native state requires a stable object address between calls.
     /// </summary>
     public bool RequiresStableAddress { get; init; }
