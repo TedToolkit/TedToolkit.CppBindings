@@ -21,5 +21,10 @@
 ## Occt
 
 - Preserve the distinction between the owning `Handle<T>` and the non-owning lowercase `handle<T>` storage projection.
-- Use generated entry points for native operations and keep borrowed values tied to the relevant owner.
+- For a generated `in handle<T>` argument, pass a live `Handle<T>` directly without call-site `in`
+  to use the implicit conversion. Keep the owner alive and undisposed through the call.
+- The implicit conversions from `Handle<T>`, `in T`, and `T*` use the target address as-is. Use
+  them for a live, stable native target whose `Standard_Transient` base is at offset zero. For
+  `in T`, bind a `ref` or `ref readonly` alias to the original native target. A value expression
+  can create a temporary, and the conversion does not pin managed storage beyond the conversion.
 - Exercise an ordinary call and a provider failure to verify the intended outcome and cleanup behavior.

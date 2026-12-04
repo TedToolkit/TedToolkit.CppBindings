@@ -279,15 +279,21 @@ decision for the consumer. The returned reference retains the C++ owner-lifetime
 requirements, which generated API documentation must state explicitly.
 
 OCCT smart-pointer storage has two distinct managed projections. Lowercase `handle<T>` is a
-pointer-sized exact-layout struct with one private `T*` field and a non-owning `ref T Value` view;
-it exposes no raw pointer, construction, conversion, retention, release, or disposal API.
-C++ `const opencascade::handle<T>&` and
-`opencascade::handle<T>&` therefore become `ref readonly handle<T>` and `ref handle<T>`.
+pointer-sized exact-layout struct with one private `T*` field and a non-owning `ref T Value` view.
+A C++ `const opencascade::handle<T>&` parameter becomes `in handle<T>`. Borrowed const and mutable
+reference results become `ref readonly handle<T>` and `ref handle<T>`, respectively.
 Uppercase `Handle<T>` remains the managed owner of one intrusive reference received from an owning
 native result. An `opencascade::handle<T>` returned by value therefore becomes `Handle<T>`, while
 the lowercase type remains the representation for fields, parameters, and borrowed references.
 The compiler probe proves the native handle specialization has pointer size and alignment before
 generated code relies on the lowercase layout.
+
+Lowercase `handle<T>` can borrow implicitly from `Handle<T>`, `in T`, or `T*`. All three
+conversions store the supplied address directly, so the native `Standard_Transient` subobject must
+start at that address. The `in T` conversion takes the address of the argument reference. Callers
+should use a `ref` or `ref readonly` alias of the original native target, since C# may create a
+temporary for a value expression. The caller keeps the target live and at a stable address
+throughout use of the view. The conversion performs no native retain and adds no lifetime tracking.
 
 When a direct handle<T> field participates in an evidenced cyclic managed type-loading failure on
 the pinned runtime, its containing layout uses private pointer-sized storage at the same native

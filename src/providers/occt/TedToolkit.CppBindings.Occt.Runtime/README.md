@@ -18,8 +18,8 @@ this Runtime does not embed or transitively deliver analyzer assets.
   a non-null native address and matching non-throwing release callback without retaining it again.
   Assignment aliases the same owner; disposal/finalization calls the callback at most once.
 - Lowercase `handle<T>` is pointer-sized non-owning storage matching native
-  `opencascade::handle<T>`. Its only public member is non-owning `ref T Value`; it has no ownership,
-  constructor, conversion, raw-pointer, retain, release, or disposal API.
+  `opencascade::handle<T>` and exposes a non-owning `ref T Value`. Both handle types require
+  `T : unmanaged, IStandard_Transient`.
 
 `Handle<T>.Value` checks disposal; lowercase storage does not supply owner liveness checks.
 Both references remain subject to the original C++ owner's lifetime and invalidation rules.
@@ -29,6 +29,30 @@ Keep the producing native module loaded until all owned callbacks have completed
 `Handle<T>` implements generic `ICppOwner<T>` for access metadata, but generated OCCT operations
 use separate direct `Handle<T>` and `in handle<T>` receiver overloads, not a common interface
 receiver. The lowercase layout does not implement `ICppOwner<T>`.
+
+### Passing a borrowed handle
+
+Lowercase `handle<T>` can borrow implicitly from a live `Handle<T>`, an `in T` reference, or a
+`T*` pointer. These conversions store the target address without adjusting it or acquiring an
+intrusive reference. Use them when the native `Standard_Transient` base is at offset zero and keep
+the target alive at a stable address through the last use of the handle.
+
+Omit the call-site `in` to let a generated factory convert an owning handle to its
+`in handle<T>` argument. The `using` scope keeps the owner alive through the call.
+
+```csharp
+using var display = Aspect_DisplayConnection.Create();
+using var driver = OpenGl_GraphicDriver.Create(display, false);
+```
+
+To borrow through `in T`, bind a reference to the original native object first. C# can materialize
+a temporary for a value expression, and the conversion does not keep managed storage pinned after
+it returns.
+
+```csharp
+ref readonly var connection = ref display.Value;
+handle<Aspect_DisplayConnection> borrowed = connection;
+```
 
 ## Native errors
 

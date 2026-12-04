@@ -76,6 +76,29 @@ public readonly unsafe struct handle<T>
     }
 
     /// <summary>
+    /// Borrows the native target identified by a reference.
+    /// </summary>
+    /// <param name="value">A reference to a live native target at a stable address.</param>
+    /// <returns>A non-owning view of the original target.</returns>
+    /// <remarks>
+    /// Pass a <c>ref</c> or <c>ref readonly</c> alias of the native target. The conversion stores
+    /// the address without copying the target, pinning managed storage beyond the conversion, or extending
+    /// its lifetime. The target's native <c>Standard_Transient</c> base must be at offset zero.
+    /// Keep the target alive at the same address throughout use of the view.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2225:Operator overloads have named alternates",
+        Justification = "The conversion directly supplies the native handle argument.")]
+    public static implicit operator handle<T>(in T value)
+    {
+        fixed (T* target = &value)
+        {
+            return new(target);
+        }
+    }
+
+    /// <summary>
     /// Borrows the target at a native address.
     /// </summary>
     /// <param name="value">The native target address, or null for an empty handle.</param>

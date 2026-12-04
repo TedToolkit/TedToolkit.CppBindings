@@ -45,10 +45,15 @@ internal sealed class PublicSurfaceTests
         await Assert.That(value!.PropertyType).IsEqualTo(typeof(TestTransient).MakeByRefType());
         await Assert.That(genericParameter.GetGenericParameterConstraints()).Contains(typeof(IStandard_Transient));
         await Assert.That(methods.Select(static method => method.Name))
-            .IsEquivalentTo(["get_Value", "op_Implicit", "op_Implicit",]);
+            .IsEquivalentTo(["get_Value", "op_Implicit", "op_Implicit", "op_Implicit",]);
         await Assert.That(methods.Where(static method => method.Name == "op_Implicit")
-            .Select(static method => method.GetParameters().Single().ParameterType))
-            .IsEquivalentTo([typeof(Handle<TestTransient>), typeof(TestTransient).MakePointerType(),]);
+            .Select(static method => method.GetParameters().Single())
+            .Select(static parameter => (parameter.ParameterType, parameter.IsIn)))
+            .IsEquivalentTo([
+                (typeof(Handle<TestTransient>), false),
+                (typeof(TestTransient).MakeByRefType(), true),
+                (typeof(TestTransient).MakePointerType(), false),
+            ]);
     }
 
     /// <summary>

@@ -5,6 +5,8 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
+
 using TedToolkit.CppBindings.Occt;
 
 namespace TedToolkit.CppBindings.Runtime.Tests.HandleTests;
@@ -26,6 +28,19 @@ internal sealed class ImplicitConversionTests
         await Assert.That(observation.Value).IsEqualTo(19);
         await Assert.That(observation.ReleasesBeforeDispose).IsEqualTo(0);
         await Assert.That(observation.ReleasesAfterDispose).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// Verifies that converting a native reference preserves its address.
+    /// </summary>
+    /// <returns>A task that completes when the reference and mutation assertions finish.</returns>
+    [Test]
+    public async Task Should_borrow_the_original_native_reference_Async()
+    {
+        var observation = ObserveReferenceConversion();
+
+        await Assert.That(observation.AliasesTarget).IsTrue();
+        await Assert.That(observation.OwnerValue).IsEqualTo(23);
     }
 
     /// <summary>
@@ -53,6 +68,17 @@ internal sealed class ImplicitConversionTests
         var releasesBeforeDispose = releaseCount;
         owner.Dispose();
         return (value, releasesBeforeDispose, releaseCount);
+    }
+
+    private static unsafe (bool AliasesTarget, int OwnerValue) ObserveReferenceConversion()
+    {
+        var releaseCount = 0;
+        using var owner = ControlledTransientFactory.Create(7, &releaseCount);
+        ref readonly var target = ref owner.Value;
+        handle<ControlledTransient> borrowed = target;
+        borrowed.Value.Value = 23;
+
+        return (Unsafe.AreSame(ref Unsafe.AsRef(in target), ref borrowed.Value), owner.Value.Value);
     }
 
     private static unsafe void BorrowAfterDisposal()
