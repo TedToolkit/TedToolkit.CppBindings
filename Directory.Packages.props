@@ -1,15 +1,17 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <ClangPackageVersionRange Condition="'$(ClangPackageVersionRange)' == ''">[22.1.8,23)</ClangPackageVersionRange>
+    <ClangSharpNativePackageVersionRange Condition="'$(ClangSharpNativePackageVersionRange)' == ''">[22.1.8.2,23)</ClangSharpNativePackageVersionRange>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="ClangSharp" Version="21.1.8.3" />
-    <PackageVersion Include="libclang.runtime.linux-x64" Version="21.1.8" />
-    <PackageVersion Include="libclang.runtime.osx-arm64" Version="21.1.8" />
-    <PackageVersion Include="libclang.runtime.win-x64" Version="21.1.8" />
-    <PackageVersion Include="libClangSharp.runtime.linux-x64" Version="21.1.8.2" />
-    <PackageVersion Include="libClangSharp.runtime.osx-arm64" Version="21.1.8.2" />
-    <PackageVersion Include="libClangSharp.runtime.win-x64" Version="21.1.8.2" />
+    <PackageVersion Include="ClangSharp" Version="$(ClangPackageVersionRange)" />
+    <PackageVersion Include="libclang.runtime.linux-x64" Version="$(ClangPackageVersionRange)" />
+    <PackageVersion Include="libclang.runtime.osx-arm64" Version="$(ClangPackageVersionRange)" />
+    <PackageVersion Include="libclang.runtime.win-x64" Version="$(ClangPackageVersionRange)" />
+    <PackageVersion Include="libClangSharp.runtime.linux-x64" Version="$(ClangSharpNativePackageVersionRange)" />
+    <PackageVersion Include="libClangSharp.runtime.osx-arm64" Version="$(ClangSharpNativePackageVersionRange)" />
+    <PackageVersion Include="libClangSharp.runtime.win-x64" Version="$(ClangSharpNativePackageVersionRange)" />
     <PackageVersion Include="ModularPipelines" Version="3.2.8" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.0.0" />

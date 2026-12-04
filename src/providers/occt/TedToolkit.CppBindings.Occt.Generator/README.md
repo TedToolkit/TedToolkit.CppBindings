@@ -44,6 +44,10 @@ the resulting DLL are one inseparable artifact set.
 | Configure native discovery | `Triplet`, `CommandLineArgs` | An omitted triplet selects a compatible installed one; extra arguments go to Clang. Only the proved `win-x64` runtime profile is supported. |
 | Configure output | Inherited `CSharpFolder`, `CppFolder`, `CSharpNamespace`, `NativeLibraryBaseName`, `IsInternal` | Default namespace is `TedToolkit.CppBindings.Occt`; basename is `ted_toolkit_occt`. Namespace applies to layouts, extensions, enums and loader without changing native identities. |
 | Configure language | Inherited `CppVersion` | Defaults to 17; passed to parsing, probes and emitted CMake. Another language version does not establish another supported ABI. |
+
+The native compiler probe uses `clang++` from `PATH`. Central NuGet properties
+`ClangPackageVersionRange` and `ClangSharpNativePackageVersionRange` select a compatible family
+of parser packages. When changing the parser family, update both ranges together.
 | Select native version | Inherited `NativeLibraryVersion` | Optional exact Open CASCADE version. It must match the installed `opencascade` package for the selected triplet; generated CMake includes the version and `EXACT`. Omission retains unversioned resolution. |
 | Select projected fields | `FieldTypeToGenerate` | Filters modeled fields; native layout still determines storage. |
 | Retained layout option | `GetFieldOffsetByRunning` | Compatibility property, currently unused. Layout comes from Clang and compiler proof. |
