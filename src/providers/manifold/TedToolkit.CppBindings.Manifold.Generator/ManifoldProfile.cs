@@ -15,25 +15,25 @@ namespace TedToolkit.CppBindings.Manifold.Generator;
 public sealed record ManifoldProfile
 {
     /// <summary>The stable profile identity.</summary>
-    public const string DefaultProfileId = "manifold-3.5.2-windows-v2";
+    public const string DefaultProfileId = "manifold-3.5.5-windows-v2";
 
     /// <summary>Gets the profile identity.</summary>
     public string ProfileId { get; init; } = DefaultProfileId;
 
     /// <summary>Gets the native library version.</summary>
-    public string ManifoldVersion { get; init; } = "3.5.2";
+    public string ManifoldVersion { get; init; } = "3.5.5";
 
     /// <summary>Gets the target vcpkg triplet.</summary>
     public string Triplet { get; init; } = "x64-windows";
 
     /// <summary>Gets the locked vcpkg registry baseline.</summary>
-    public string VcpkgBuiltinBaseline { get; init; } = "30ef65cad98f08e7197c9a1656fbd871bcb72f2d";
+    public string VcpkgBuiltinBaseline { get; init; } = "0611577cb91e188502a6757f402d7ff5a7ff3af8";
 
     /// <summary>Gets the locked CMake version.</summary>
     public string CMake { get; init; } = "4.4.3";
 
     /// <summary>Gets the locked MSVC toolset version.</summary>
-    public string Msvc { get; init; } = "14.51.36231";
+    public string Msvc { get; init; } = "14.52.37025";
 
     /// <summary>Gets the unique binding module basename.</summary>
     public string NativeLibraryBaseName { get; init; } = "ted_toolkit_cpp_bindings_manifold";

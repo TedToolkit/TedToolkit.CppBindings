@@ -1,5 +1,8 @@
 // See https://aka.ms/new-console-template for more information
 
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
 using ModularPipelines.Extensions;
 
 using Sourcy.DotNet;
@@ -30,6 +33,9 @@ var pipeline = new TedPipeline(
 
 await pipeline
     .CreateNoModules()
+    // The build deliberately registers a subset of the shared modules. Required dependencies are validated separately.
+    .ConfigureServices((_, services) => services.AddLogging(logging =>
+        logging.AddFilter("ModularPipelines.Engine.UnusedModuleDetector", LogLevel.Error)))
     .AddModule<CleanOutputModule>()
     .AddModule<UpdateEditorConfigModule>()
     .AddModule<FormatAllCodeModule>()

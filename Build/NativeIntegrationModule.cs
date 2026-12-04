@@ -38,15 +38,20 @@ public sealed class NativeIntegrationModule(PipelineFiles files) : CompileCheckM
         {
             "--fresh", "-S", sourceDirectory, "-B", buildDirectory, "-DVCPKG_APPLOCAL_DEPS=OFF",
         };
-        var windowsToolchain = FindWindowsToolchain();
-        if (windowsToolchain is not null)
+        if (OperatingSystem.IsWindows())
         {
-            configureArguments.AddRange(
-            [
-                "-G", "Ninja",
-                $"-DCMAKE_MAKE_PROGRAM={windowsToolchain.Value.Ninja}",
-                $"-DCMAKE_CXX_COMPILER={windowsToolchain.Value.Compiler}",
-            ]);
+            configureArguments.AddRange(["-G", "Visual Studio 18 2026", "-A", "x64",]);
+            var toolset = Environment.GetEnvironmentVariable("CPPBINDINGS_MSVC_TOOLSET");
+            if (!string.IsNullOrEmpty(toolset))
+            {
+                configureArguments.AddRange(["-T", $"version={toolset}",]);
+            }
+
+            var installation = Environment.GetEnvironmentVariable("VCPKG_VISUAL_STUDIO_PATH");
+            if (!string.IsNullOrEmpty(installation))
+            {
+                configureArguments.Add($"-DCMAKE_GENERATOR_INSTANCE={installation}");
+            }
         }
 
         await BuildProcess.RunAsync(
@@ -90,40 +95,5 @@ public sealed class NativeIntegrationModule(PipelineFiles files) : CompileCheckM
         }
 
         return true;
-    }
-
-    private static (string Ninja, string Compiler)? FindWindowsToolchain()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return null;
-        }
-
-        var visualStudioRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            "Microsoft Visual Studio");
-        if (!Directory.Exists(visualStudioRoot))
-        {
-            throw new InvalidOperationException("A Visual Studio C++ toolchain is required for native integration tests.");
-        }
-
-        foreach (var installation in Directory.EnumerateDirectories(visualStudioRoot)
-                     .SelectMany(Directory.EnumerateDirectories)
-                     .OrderByDescending(static directory => directory, StringComparer.OrdinalIgnoreCase))
-        {
-            var ninja = Path.Combine(
-                installation,
-                "Common7", "IDE", "CommonExtensions", "Microsoft", "CMake", "Ninja", "ninja.exe");
-            var compiler = Path.Combine(
-                installation,
-                "VC", "Tools", "Llvm", "x64", "bin", "clang-cl.exe");
-            if (File.Exists(ninja) && File.Exists(compiler))
-            {
-                return (ninja, compiler);
-            }
-        }
-
-        throw new InvalidOperationException(
-            "Visual Studio with the C++ CMake and LLVM components is required for native integration tests.");
     }
 }

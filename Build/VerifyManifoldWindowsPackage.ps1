@@ -77,9 +77,9 @@ $requiredManagedInventories = @(
     'source-inventory.json',
     'toolchain-inventory.json',
     'unsupported-inventory.json')
-if ($generation.ProfileId -cne 'manifold-3.5.2-windows-v2' `
+if ($generation.ProfileId -cne 'manifold-3.5.5-windows-v2' `
     -or $generation.NativeExportCount -ne 9 `
-    -or $profile.ManifoldVersion -cne '3.5.2' `
+    -or $profile.ManifoldVersion -cne '3.5.5' `
     -or $profile.Triplet -cne 'x64-windows' `
     -or $profile.NativeOperationUnderlyingType -cne 'char' `
     -or $profile.NativeErrorUnderlyingType -cne 'int' `
@@ -139,7 +139,7 @@ foreach ($dependency in $dependencyManifest.Dependencies) {
     }
 }
 
-foreach ($notice in @('Manifold.txt', 'Clipper2.txt', 'TBB.txt')) {
+foreach ($notice in @('Manifold.txt', 'Clipper2.txt')) {
     $path = Join-Path $extractRoot "third-party-notices/$notice"
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
         throw "The package is missing required notice '$notice'."

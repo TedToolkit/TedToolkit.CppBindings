@@ -5,7 +5,9 @@
     <ClangSharpNativePackageVersionRange Condition="'$(ClangSharpNativePackageVersionRange)' == ''">[22.1.8.2,23)</ClangSharpNativePackageVersionRange>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="ClangSharp" Version="$(ClangPackageVersionRange)" />
+    <!-- The Windows CI selector reads the literal LLVM installer version from the Include item. -->
+    <PackageVersion Include="ClangSharp" Version="22.1.8" />
+    <PackageVersion Update="ClangSharp" Version="$(ClangPackageVersionRange)" />
     <PackageVersion Include="libclang.runtime.linux-x64" Version="$(ClangPackageVersionRange)" />
     <PackageVersion Include="libclang.runtime.osx-arm64" Version="$(ClangPackageVersionRange)" />
     <PackageVersion Include="libclang.runtime.win-x64" Version="$(ClangPackageVersionRange)" />
