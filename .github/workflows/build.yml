@@ -34,7 +34,7 @@ jobs:
     env:
       VCPKG_ROOT: ${{ github.workspace }}\.vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.vcpkg-binary-cache
-      VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-30ef65cad98f08e7197c9a1656fbd871bcb72f2d
+      VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-0611577cb91e188502a6757f402d7ff5a7ff3af8
       TEDTOOLKIT_NATIVE_SCRATCH_ROOT: ${{ github.workspace }}\output
       CPPBINDINGS_PACKAGE_VERSION: ${{ needs.release-inputs.outputs.version }}
       CPPBINDINGS_WINDOWS_ISOLATION_REPORT: ${{ github.workspace }}\out\verification\ci
@@ -74,7 +74,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: microsoft/vcpkg
-          ref: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d
+          ref: 0611577cb91e188502a6757f402d7ff5a7ff3af8
           path: .vcpkg
 
       - name: Restore vcpkg binary packages
@@ -249,7 +249,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: microsoft/vcpkg
-          ref: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d
+          ref: 0611577cb91e188502a6757f402d7ff5a7ff3af8
           path: .vcpkg
           persist-credentials: false
       - name: Restore Unix vcpkg binary packages
@@ -257,8 +257,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ matrix.triplet }}-30ef65cad98f08e7197c9a1656fbd871bcb72f2d-${{ github.run_id }}
-          restore-keys: vcpkg-${{ matrix.triplet }}-30ef65cad98f08e7197c9a1656fbd871bcb72f2d-
+          key: vcpkg-${{ matrix.triplet }}-0611577cb91e188502a6757f402d7ff5a7ff3af8-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.triplet }}-0611577cb91e188502a6757f402d7ff5a7ff3af8-
       - name: Install locked native dependencies
         shell: bash
         run: |

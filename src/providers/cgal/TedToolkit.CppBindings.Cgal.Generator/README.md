@@ -1,7 +1,7 @@
 # TedToolkit.CppBindings.Cgal.Generator
 
 This package supplies configurable finite CGAL generation through the provider-neutral Shared
-pipeline. The default `epick-windows-v2` profile targets CGAL 6.2 from vcpkg `x64-windows` and emits
+pipeline. The default `epick-windows-v2` profile targets CGAL 6.2.1 from vcpkg `x64-windows` and emits
 matched managed/native sources plus deterministic coverage inventories.
 
 ```csharp
@@ -15,7 +15,7 @@ var options = new CgalGenerationOptions
     CSharpNamespace = "TedToolkit.CppBindings.Cgal",
     NativeLibraryBaseName = "ted_toolkit_cpp_bindings_cgal",
     CppVersion = 20,
-    NativeLibraryVersion = new Version(6, 2),
+    NativeLibraryVersion = new Version(6, 2, 1),
 };
 
 builder.AddCgalGenerators(options);
@@ -27,7 +27,7 @@ changed package files fail closed. Set `RequireLockedHeaderInventory = false` on
 vcpkg installation does not provide package-list metadata. The default separately verifies installed
 CGAL/GMP/MPFR versions and vcpkg ABIs plus the pinned CMake and MSVC versions.
 `NativeLibraryVersion` is optional. When set, it must match both the selected finite profile and the
-installed CGAL version, and generated CMake uses `find_package(CGAL 6.2 EXACT ...)`. When omitted,
+installed CGAL version, and generated CMake uses `find_package(CGAL 6.2.1 EXACT ...)`. When omitted,
 the prior unversioned `find_package(CGAL CONFIG REQUIRED)` line is retained.
 
 Pass `ProfileManifestFile` and the matching `ProfileId` to select another explicit version-1 finite

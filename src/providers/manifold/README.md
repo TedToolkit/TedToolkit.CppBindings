@@ -1,6 +1,6 @@
 # Manifold provider
 
-The Manifold provider owns the finite `manifold-3.5.2-windows-v2` profile, its diagnostic Runtime,
+The Manifold provider owns the finite `manifold-3.5.5-windows-v2` profile, its diagnostic Runtime,
 and its independently consumable Windows package. The profile covers mesh construction, status,
 Boolean operations, translation, triangle count, and mesh output for the maintained Windows scope.
 

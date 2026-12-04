@@ -366,9 +366,9 @@ if ($windowsBindingsModule -notmatch '--maxcpucount:1') {
 $windowsWorkflow = Get-Content -LiteralPath (Join-Path $repository '.github/workflows/build.yml') -Raw
 foreach ($requiredWorkflowText in @(
         'runs-on: windows-2025-vs2026',
-        'ref: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d',
+        'ref: 0611577cb91e188502a6757f402d7ff5a7ff3af8',
         'cmake==4.4.3',
-        'VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-30ef65cad98f08e7197c9a1656fbd871bcb72f2d',
+        'VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-0611577cb91e188502a6757f402d7ff5a7ff3af8',
         'uses: actions/cache/restore@v4',
         'key: ${{ env.VCPKG_CACHE_KEY_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}',
         '${{ env.VCPKG_CACHE_KEY_PREFIX }}-',

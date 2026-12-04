@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "profileId": "epick-windows-v2",
-  "cgalVersion": "6.2",
-  "vcpkgBuiltinBaseline": "30ef65cad98f08e7197c9a1656fbd871bcb72f2d",
+  "cgalVersion": "6.2.1",
+  "vcpkgBuiltinBaseline": "0611577cb91e188502a6757f402d7ff5a7ff3af8",
   "triplet": "x64-windows",
   "kernelAlias": "CGAL::Exact_predicates_inexact_constructions_kernel",
   "selectedHeaders": [
@@ -38,7 +38,7 @@
   "toolchain": {
     "msvc": "14.51.36231",
     "cmake": "4.4.3",
-    "gmp": "6.3.0#5",
-    "mpfr": "4.2.2#1"
+    "gmp": "6.3.0#6",
+    "mpfr": "4.2.2#2"
   }
 }

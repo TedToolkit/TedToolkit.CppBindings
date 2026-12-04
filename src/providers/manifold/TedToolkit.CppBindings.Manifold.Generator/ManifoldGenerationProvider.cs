@@ -56,7 +56,7 @@ public sealed class ManifoldGenerationProvider : SemanticGenerationProvider
             "x64-windows" => new(),
             "x64-linux" or "arm64-osx" => new()
             {
-                ProfileId = $"manifold-3.5.2-{triplet}-v2",
+                ProfileId = $"manifold-3.5.5-{triplet}-v2",
                 Triplet = triplet,
                 Msvc = "",
             },

@@ -1,6 +1,6 @@
 # TedToolkit.CppBindings.Cgal.Windows
 
-Ready-to-use `win-x64` bindings for the finite CGAL 6.2 `epick-windows-v2` profile. Public APIs use
+Ready-to-use `win-x64` bindings for the finite CGAL 6.2.1 `epick-windows-v2` profile. Public APIs use
 the `TedToolkit.CppBindings.Cgal` namespace and reference
 `TedToolkit.CppBindings.Cgal.Runtime` for exception and result semantics.
 

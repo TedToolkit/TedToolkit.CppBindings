@@ -24,7 +24,7 @@ the shared generation platform.
 - A deterministic CGAL Generator, provider-specific Runtime, and self-contained Windows package
   for the finite versioned `epick-windows-v2` profile.
 - A deterministic Manifold Generator, provider-specific Runtime, and self-contained Windows package
-  for the finite versioned `manifold-3.5.2-windows-v2` profile.
+  for the finite versioned `manifold-3.5.5-windows-v2` profile.
 - A deterministic FCL Generator, provider-specific Runtime, and self-contained Windows package for
   the finite versioned `fcl-0.7.0-obbrss-double-windows-v2` profile.
 
@@ -125,7 +125,7 @@ original workflow artifacts are retained. The retry uses the same version and ar
 | Ready-to-use packages | `TedToolkit.CppBindings.Occt.Windows`, `TedToolkit.CppBindings.Cgal.Windows`, `TedToolkit.CppBindings.Manifold.Windows`, `TedToolkit.CppBindings.Fcl.Windows`, `TedToolkit.CppBindings.Smlib.Windows` |
 | Managed API namespaces | `TedToolkit.CppBindings.Occt`, `TedToolkit.CppBindings.Cgal`, `TedToolkit.CppBindings.Manifold`, `TedToolkit.CppBindings.Fcl`, `TedToolkit.CppBindings.Smlib` |
 | Runtime identifier | `win-x64` |
-| Native profiles | OCCT 8.0.1, CGAL 6.2 `epick-windows-v2`, Manifold 3.5.2 `manifold-3.5.2-windows-v2`, FCL 0.7.0 `fcl-0.7.0-obbrss-double-windows-v2`, and SMLib 1.0.1 box solids |
+| Native profiles | OCCT 8.0.1, CGAL 6.2.1 `epick-windows-v2`, Manifold 3.5.5 `manifold-3.5.5-windows-v2`, FCL 0.7.0 `fcl-0.7.0-obbrss-double-windows-v2`, and SMLib 1.0.1 box solids |
 | Binding target framework | `net8.0` |
 | Generator and development host | .NET 11 |
 | Native toolchain | Visual C++ with C++17 for OCCT, CGAL and SMLib, C++20 for Manifold and FCL, and CMake 3.28 or later |
@@ -145,9 +145,9 @@ header scope requires fresh compiler and native-behavior proof.
 - CMake 3.28 or later
 - Visual Studio with MSVC, CMake tools, and LLVM (`clang-cl`) components
 - vcpkg with OCCT 8.0.1 installed for `x64-windows`
-- vcpkg with CGAL 6.2, GMP 6.3.0#5, and MPFR 4.2.2#1 installed for `x64-windows`
-- vcpkg with Manifold 3.5.2 installed for `x64-windows`
-- vcpkg with FCL 0.7.0, libccd 2.1, Eigen 5.0.1, and Octomap 1.10.0 installed for `x64-windows`
+- vcpkg with CGAL 6.2.1, GMP 6.3.0#6, and MPFR 4.2.2#2 installed for `x64-windows`
+- vcpkg with Manifold 3.5.5 installed for `x64-windows`
+- vcpkg with FCL 0.7.0, libccd 2.1, Eigen 5.0.1, and Octomap 2.0.1 installed for `x64-windows`
 - `VCPKG_ROOT` set to the vcpkg installation directory
 
 Confirm the OCCT installation:

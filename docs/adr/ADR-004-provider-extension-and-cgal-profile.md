@@ -103,7 +103,7 @@ Every provider delivers three real package responsibilities:
 - `*.Windows` contains the exact-match generated managed assembly and native wrapper for the pinned
   Windows toolchain matrix and references the matching shared and provider Runtime packages.
 
-The default CGAL Windows profile pins CGAL 6.2, `win-x64`, the proved MSVC toolchain, and
+The default CGAL Windows profile pins CGAL 6.2.1, `win-x64`, the proved MSVC toolchain, and
 `CGAL::Exact_predicates_inexact_constructions_kernel` (EPICK). It admits the supported 2D and 3D
 declarations and algorithms reachable from the profile's explicit public roots and closed template
 instances. Generator callers may define additional finite kernel and template profiles.
@@ -131,7 +131,7 @@ package a reproducible completeness claim while leaving the Generator open to ad
 
 - [C++ bindings platform architecture](../architecture/cpp-bindings-platform.md)
 - [Generated binding architecture](../architecture/generated-binding-system.md)
-- [CGAL 6.2 manual](https://doc.cgal.org/latest/Manual/index.html)
+- [CGAL 6.2.1 manual](https://doc.cgal.org/latest/Manual/index.html)
 - [CGAL EPICK reference](https://doc.cgal.org/latest/Kernel_23/classCGAL_1_1Exact__predicates__inexact__constructions__kernel.html)
 - [CGAL header-only usage](https://doc.cgal.org/latest/Manual/usage.html)
 - [CGAL checks and exception behavior](https://doc.cgal.org/latest/Manual/devman_checks.html)
