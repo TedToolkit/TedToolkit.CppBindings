@@ -73,6 +73,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           ./Build/SelectWindowsNativeToolchain.ps1 -InstallLlvm
+          Copy-Item -LiteralPath 'externals/TedToolkit/.editorconfig' -Destination '.editorconfig'
           dotnet run --project tests/TedToolkit.CppBindings.Windows.Generation.Tool.Tests -c Release -- --treenode-filter '/*/*/WindowsToolchainCompatibilityTests/*'
 
       - name: Verify source-built SMLib NuGet package
