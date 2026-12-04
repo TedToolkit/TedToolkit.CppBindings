@@ -17,7 +17,7 @@ var options = new CgalGenerationOptions
     CSharpNamespace = "TedToolkit.CppBindings.Cgal",
     NativeLibraryBaseName = "ted_toolkit_cpp_bindings_cgal",
     CppVersion = 20,
-    NativeLibraryVersion = new Version(6, 2),
+    NativeLibraryVersion = new Version(6, 2, 1),
 };
 
 builder.AddCgalGenerators(options);

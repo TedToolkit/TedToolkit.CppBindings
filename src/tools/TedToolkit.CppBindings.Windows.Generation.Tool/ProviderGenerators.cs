@@ -225,7 +225,7 @@ internal static class ProviderGenerators
             RuntimeIdentifier = runtimeIdentifier,
             CommandLineArgs = compilerArguments,
             CppVersion = 20,
-            NativeLibraryVersion = new(6, 2),
+            NativeLibraryVersion = new(6, 2, 1),
         };
         var provider = new CgalGenerationProvider(options);
         var plan = await RunFinitePipelineAsync(options, provider, "CGAL", cancellationToken).ConfigureAwait(false);
@@ -302,7 +302,7 @@ internal static class ProviderGenerators
             NativeLibraryBaseName = provider.Profile.NativeLibraryBaseName,
             RuntimeIdentifier = runtimeIdentifier,
             CppVersion = 20,
-            NativeLibraryVersion = new(3, 5, 2),
+            NativeLibraryVersion = new(3, 5, 5),
         };
         var plan = await RunFinitePipelineAsync(options, provider, "Manifold", cancellationToken).ConfigureAwait(false);
 

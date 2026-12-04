@@ -7,8 +7,8 @@
     "mpfr"
   ],
   "overrides": [
-    { "name": "cgal", "version": "6.2" },
-    { "name": "gmp", "version": "6.3.0", "port-version": 5 },
-    { "name": "mpfr", "version": "4.2.2", "port-version": 1 }
+    { "name": "cgal", "version": "6.2.1" },
+    { "name": "gmp", "version": "6.3.0", "port-version": 6 },
+    { "name": "mpfr", "version": "4.2.2", "port-version": 2 }
   ]
 }

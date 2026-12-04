@@ -3,7 +3,7 @@
   "name": "tedtoolkit-cppbindings-manifold-profile",
   "version-string": "1.0.0",
   "dependencies": [
-    { "name": "manifold", "version>=": "3.5.2" }
+    { "name": "manifold", "version>=": "3.5.5" }
   ],
-  "builtin-baseline": "30ef65cad98f08e7197c9a1656fbd871bcb72f2d"
+  "builtin-baseline": "0611577cb91e188502a6757f402d7ff5a7ff3af8"
 }

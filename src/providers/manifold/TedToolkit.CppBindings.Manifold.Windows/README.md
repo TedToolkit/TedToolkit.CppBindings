@@ -1,6 +1,6 @@
 # TedToolkit.CppBindings.Manifold.Windows
 
-Windows x64 bindings for the locked Manifold 3.5.2 finite profile.
+Windows x64 bindings for the locked Manifold 3.5.5 finite profile.
 
 Create an owned value with `Manifold.Create`, then use `Status`, `Boolean`, `Translate`, `NumTri`,
 and `GetMesh`. Input spans are copied during the call and are never retained. Returned

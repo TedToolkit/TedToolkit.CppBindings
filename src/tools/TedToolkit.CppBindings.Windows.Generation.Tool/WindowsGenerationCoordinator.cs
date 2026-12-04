@@ -354,7 +354,8 @@ internal sealed partial class WindowsGenerationCoordinator(
     {
         var toolchain = FindOcctToolchain();
         var environment = WithCompilerOption(
-            await ReadCompilerEnvironmentAsync(toolchain.EnvironmentScript, repository, cancellationToken)
+            await ReadCompilerEnvironmentAsync(
+                    toolchain.EnvironmentScript, repository, cancellationToken, GetToolsetVersion(toolchain.Compiler))
                 .ConfigureAwait(false),
             "/bigobj");
         var configure = await processes.RunAsync(
@@ -401,12 +402,27 @@ internal sealed partial class WindowsGenerationCoordinator(
         string configuration,
         CancellationToken cancellationToken)
     {
+        var expected = descriptor.ToolchainProfile is ToolchainProfileKind.None
+            ? null
+            : await ReadExpectedToolchainAsync(descriptor, output, cancellationToken).ConfigureAwait(false);
         var configureArguments = new List<string>
         {
             "--fresh", "-G", "Visual Studio 18 2026", "-A", "x64",
             "-S", Path.Combine(output, "cpp"),
             "-B", Path.Combine(output, "native-build"),
         };
+        var toolset = expected?.MsvcToolset ?? Environment.GetEnvironmentVariable("CPPBINDINGS_MSVC_TOOLSET");
+        if (!string.IsNullOrEmpty(toolset))
+        {
+            configureArguments.AddRange(["-T", $"version={toolset}",]);
+        }
+
+        var installation = Environment.GetEnvironmentVariable("VCPKG_VISUAL_STUDIO_PATH");
+        if (!string.IsNullOrEmpty(installation))
+        {
+            configureArguments.Add($"-DCMAKE_GENERATOR_INSTANCE={installation}");
+        }
+
         if (vcpkg is not null)
         {
             configureArguments.AddRange([
@@ -450,12 +466,11 @@ internal sealed partial class WindowsGenerationCoordinator(
             throw new InvalidOperationException($"CMake selected an invalid compiler identity '{string.Join('|', parts)}'.");
         }
 
-        if (descriptor.ToolchainProfile is ToolchainProfileKind.None)
+        if (expected is null)
         {
             return parts[2];
         }
 
-        var expected = await ReadExpectedToolchainAsync(descriptor, output, cancellationToken).ConfigureAwait(false);
         EnsureCompilerMatchesLockedProfile(parts[0], parts[1], parts[2], expected.MsvcToolset);
 
         var cmake = await processes.RunAsync(
@@ -508,7 +523,8 @@ internal sealed partial class WindowsGenerationCoordinator(
     internal async Task<IReadOnlyDictionary<string, string>> ReadCompilerEnvironmentAsync(
         string environmentScript,
         string repository,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? toolset = null)
     {
         var commandInterpreter = Environment.GetEnvironmentVariable("COMSPEC");
         if (string.IsNullOrWhiteSpace(commandInterpreter))
@@ -522,9 +538,10 @@ internal sealed partial class WindowsGenerationCoordinator(
         ProcessResult result;
         try
         {
+            var toolsetArgument = toolset is null ? "" : $" -vcvars_ver={Version.Parse(toolset)}";
             await File.WriteAllTextAsync(
                     commandFile,
-                    $"@call \"{environmentScript}\" >nul{Environment.NewLine}"
+                    $"@call \"{environmentScript}\"{toolsetArgument} >nul{Environment.NewLine}"
                     + $"@if errorlevel 1 exit /b %errorlevel%{Environment.NewLine}"
                     + $"@set{Environment.NewLine}",
                     cancellationToken)
@@ -567,8 +584,12 @@ internal sealed partial class WindowsGenerationCoordinator(
                 "Visual Studio with the MSVC C++ and CMake components is required to generate Windows bindings.");
         }
 
+        var lockedToolset = Environment.GetEnvironmentVariable("CPPBINDINGS_MSVC_TOOLSET");
+        var selectedInstallation = Environment.GetEnvironmentVariable("VCPKG_VISUAL_STUDIO_PATH");
         foreach (var installation in Directory.EnumerateDirectories(root)
                      .SelectMany(Directory.EnumerateDirectories)
+                     .Where(path => string.IsNullOrEmpty(selectedInstallation)
+                         || string.Equals(path, Path.TrimEndingDirectorySeparator(selectedInstallation), StringComparison.OrdinalIgnoreCase))
                      .OrderByDescending(static path => path, StringComparer.OrdinalIgnoreCase))
         {
             var ninja = Path.Combine(
@@ -578,6 +599,7 @@ internal sealed partial class WindowsGenerationCoordinator(
             var msvcRoot = Path.Combine(installation, "VC", "Tools", "MSVC");
             var compiler = Directory.Exists(msvcRoot)
                 ? Directory.EnumerateDirectories(msvcRoot)
+                    .Where(path => string.IsNullOrEmpty(lockedToolset) || Path.GetFileName(path) == lockedToolset)
                     .OrderByDescending(static path => path, StringComparer.OrdinalIgnoreCase)
                     .Select(static path => Path.Combine(path, "bin", "Hostx64", "x64", "cl.exe"))
                     .FirstOrDefault(File.Exists)

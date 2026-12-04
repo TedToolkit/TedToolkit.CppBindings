@@ -80,7 +80,7 @@ if ($generation.ProfileId -cne 'fcl-0.7.0-obbrss-double-windows-v2' `
     -or $profile.Versions.Fcl -cne '0.7.0#5' `
     -or $profile.Versions.Ccd -cne '2.1#4' `
     -or $profile.Versions.Eigen -cne '5.0.1' `
-    -or $profile.Versions.Octomap -cne '1.10.0' `
+    -or $profile.Versions.Octomap -cne '2.0.1' `
     -or $profile.Versions.Triplet -cne 'x64-windows' `
     -or $profile.NativeLibraryBaseName -cne 'ted_toolkit_cpp_bindings_fcl' `
     -or @($profile.BvhReturnCodes.PSObject.Properties).Count -ne 9 `

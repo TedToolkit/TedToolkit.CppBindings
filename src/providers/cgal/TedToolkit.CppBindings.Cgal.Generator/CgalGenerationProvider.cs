@@ -177,11 +177,11 @@ public sealed class CgalGenerationProvider : SemanticGenerationProvider
         }
 
         if (_options.ProfileManifestFile is not null
-            || (string.Equals(manifest.CgalVersion, "6.2", StringComparison.Ordinal)
+            || (string.Equals(manifest.CgalVersion, "6.2.1", StringComparison.Ordinal)
                 && string.Equals(manifest.Triplet, "x64-windows", StringComparison.Ordinal)
                 && string.Equals(
                     manifest.VcpkgBuiltinBaseline,
-                    "30ef65cad98f08e7197c9a1656fbd871bcb72f2d",
+                    "0611577cb91e188502a6757f402d7ff5a7ff3af8",
                     StringComparison.Ordinal)))
         {
             return;

@@ -90,7 +90,7 @@ packages below `src/providers/cgal`, with public APIs under
 `TedToolkit.CppBindings.Cgal`. Empty symmetric packages remain forbidden.
 
 The accepted default CGAL Windows artifact is profile-complete rather than universally
-template-complete. It pins CGAL 6.2, `win-x64`, the proved MSVC toolchain, and EPICK, then attempts
+template-complete. It pins CGAL 6.2.1, `win-x64`, the proved MSVC toolchain, and EPICK, then attempts
 every declaration in the finite profile's 2D/3D root and dependency closure. Every representable
 declaration is emitted; every rejection names its narrow failed semantic or ABI proof. Generator
 callers may select additional finite kernel and closed-template profiles without adding provider
