@@ -368,8 +368,9 @@ foreach ($requiredWorkflowText in @(
         'runs-on: windows-2025-vs2026',
         'ref: 0611577cb91e188502a6757f402d7ff5a7ff3af8',
         'cmake==4.4.3',
+        'VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}\Build\WindowsTriplets',
         'VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-0611577cb91e188502a6757f402d7ff5a7ff3af8',
-        'uses: actions/cache/restore@v4',
+        'uses: actions/cache/restore@v6.1.0',
         'key: ${{ env.VCPKG_CACHE_KEY_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}',
         '${{ env.VCPKG_CACHE_KEY_PREFIX }}-',
         'opencascade:x64-windows',
@@ -379,7 +380,7 @@ foreach ($requiredWorkflowText in @(
         'New-Item -ItemType Directory -Path $env:VCPKG_DEFAULT_BINARY_CACHE -Force',
         '$cacheUpdated = $cacheBefore -cne $cacheAfter',
         'if: steps.vcpkg-install.outputs.cache-updated == ''true''',
-        'uses: actions/cache/save@v4',
+        'uses: actions/cache/save@v6.1.0',
         'key: ${{ steps.vcpkg-cache-restore.outputs.cache-primary-key }}',
         'dotnet run --project Build/Build.csproj -c Release',
         'Build/VerifyWindowsGenerationOutputs.ps1')) {
@@ -388,13 +389,16 @@ foreach ($requiredWorkflowText in @(
     }
 }
 $vcpkgRestoreIndex = $windowsWorkflow.IndexOf(
-    'uses: actions/cache/restore@v4',
+    'uses: actions/cache/restore@v6.1.0',
     [StringComparison]::Ordinal)
 $vcpkgInstallIndex = $windowsWorkflow.IndexOf(
     'id: vcpkg-install',
     [StringComparison]::Ordinal)
+$toolchainCheckIndex = $windowsWorkflow.IndexOf(
+    './Build/SelectWindowsNativeToolchain.ps1',
+    [StringComparison]::Ordinal)
 $vcpkgSaveIndex = $windowsWorkflow.IndexOf(
-    'uses: actions/cache/save@v4',
+    'uses: actions/cache/save@v6.1.0',
     [StringComparison]::Ordinal)
 $windowsBuildIndex = $windowsWorkflow.IndexOf(
     'dotnet run --project Build/Build.csproj -c Release',
@@ -403,6 +407,9 @@ if (-not ($vcpkgRestoreIndex -lt $vcpkgInstallIndex -and
         $vcpkgInstallIndex -lt $vcpkgSaveIndex -and
         $vcpkgSaveIndex -lt $windowsBuildIndex)) {
     throw 'The Windows CI workflow must restore, install, and save vcpkg binaries before the build pipeline.'
+}
+if ($toolchainCheckIndex -lt 0 -or $toolchainCheckIndex -ge $vcpkgRestoreIndex) {
+    throw 'The Windows CI workflow must verify the selected native toolchain before restoring and installing vcpkg packages.'
 }
 $outputVerifier = Join-Path $repository 'Build/VerifyWindowsGenerationOutputs.ps1'
 if (-not (Test-Path -LiteralPath $outputVerifier -PathType Leaf)) {

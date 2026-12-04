@@ -33,7 +33,7 @@ public sealed record ManifoldProfile
     public string CMake { get; init; } = "4.4.3";
 
     /// <summary>Gets the locked MSVC toolset version.</summary>
-    public string Msvc { get; init; } = "14.51.36231";
+    public string Msvc { get; init; } = "14.52.37025";
 
     /// <summary>Gets the unique binding module basename.</summary>
     public string NativeLibraryBaseName { get; init; } = "ted_toolkit_cpp_bindings_manifold";

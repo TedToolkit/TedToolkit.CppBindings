@@ -24,7 +24,7 @@ public sealed record FclProfile
         ["Octomap"] = "2.0.1",
         ["VcpkgBuiltinBaseline"] = "0611577cb91e188502a6757f402d7ff5a7ff3af8",
         ["CMake"] = "4.4.3",
-        ["Msvc"] = "14.51.36231",
+        ["Msvc"] = "14.52.37025",
         ["Triplet"] = "x64-windows",
     });
 

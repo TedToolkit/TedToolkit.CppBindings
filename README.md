@@ -150,6 +150,10 @@ header scope requires fresh compiler and native-behavior proof.
 - vcpkg with FCL 0.7.0, libccd 2.1, Eigen 5.0.1, and Octomap 2.0.1 installed for `x64-windows`
 - `VCPKG_ROOT` set to the vcpkg installation directory
 
+Windows CI selects the MSVC toolset and CMake version declared by the CGAL profile before installing
+vcpkg packages, then parses a standard library header with the bundled Clang. Update the locked
+Windows provider profiles together when moving to a new toolset.
+
 Confirm the OCCT installation:
 
 ```powershell
