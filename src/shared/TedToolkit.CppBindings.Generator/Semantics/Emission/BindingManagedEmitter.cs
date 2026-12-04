@@ -98,12 +98,6 @@ public sealed class BindingManagedEmitter(
             ? structDeclaration.Internal
             : structDeclaration.Public;
         GenerateFields(structDeclaration);
-        if (recordDecl.IntrusiveHandleBaseOffset != 0)
-        {
-            structDeclaration.AddAttribute(Attribute(new DataType(emissionProfile.ManagedIntrusiveHandleLayoutAttribute))
-                .AddArgument(Argument(recordDecl.IntrusiveHandleBaseOffset.ToLiteral())));
-        }
-
         nameSpace.AddMember(structDeclaration);
         GenerateInterfaces(nameSpace, structDeclaration);
         operations.AddTo(nameSpace, templateProjection is null ? structDeclaration : null);

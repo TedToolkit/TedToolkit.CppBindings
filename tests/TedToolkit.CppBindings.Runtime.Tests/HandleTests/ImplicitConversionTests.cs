@@ -5,9 +5,6 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-
 using TedToolkit.CppBindings.Occt;
 
 namespace TedToolkit.CppBindings.Runtime.Tests.HandleTests;
@@ -41,30 +38,6 @@ internal sealed class ImplicitConversionTests
         await Assert.That(BorrowAfterDisposal).Throws<ObjectDisposedException>();
     }
 
-    /// <summary>
-    /// Verifies both conversions store the base address and Value restores the complete target.
-    /// </summary>
-    /// <returns>A task that completes when the native address assertions finish.</returns>
-    [Test]
-    public async Task Should_preserve_nonzero_native_base_offset_Async()
-    {
-        var observation = ObserveAdjustedAddresses();
-        await Assert.That(observation).IsTrue();
-    }
-
-    private static unsafe bool ObserveAdjustedAddresses()
-    {
-        OffsetTarget target = default;
-        using var owner = new Handle<OffsetTarget>(&target, &ReleaseOffsetTarget);
-        handle<OffsetTarget> ownerView = owner;
-        handle<OffsetTarget> pointerView = &target;
-        var nativeBase = (nint)((byte*)&target + sizeof(long));
-        return Unsafe.As<handle<OffsetTarget>, nint>(ref ownerView) == nativeBase
-               && Unsafe.As<handle<OffsetTarget>, nint>(ref pointerView) == nativeBase
-               && Unsafe.AreSame(ref ownerView.Value, ref target)
-               && Unsafe.AreSame(ref pointerView.Value, ref target);
-    }
-
     private static unsafe (int Value, int ReleasesBeforeDispose, int ReleasesAfterDispose) ObserveConversions()
     {
         var releaseCount = 0;
@@ -89,14 +62,4 @@ internal sealed class ImplicitConversionTests
         owner.Dispose();
         _ = (handle<ControlledTransient>)owner;
     }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl),])]
-    private static unsafe void ReleaseOffsetTarget(OffsetTarget* target)
-    {
-        _ = target;
-    }
-
-    [StructLayout(LayoutKind.Sequential, Size = 16)]
-    [NativeHandleLayout(sizeof(long))]
-    private struct OffsetTarget : IStandard_Transient;
 }

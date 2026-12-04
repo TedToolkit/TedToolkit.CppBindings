@@ -40,7 +40,7 @@ internal sealed class PublicSurfaceTests
         await Assert.That(Unsafe.SizeOf<handle<TestTransient>>()).IsEqualTo(IntPtr.Size);
         await Assert.That(RuntimeHelpers.IsReferenceOrContainsReferences<handle<TestTransient>>()).IsFalse();
         await Assert.That(field.FieldType.IsPointer).IsTrue();
-        await Assert.That(field.FieldType.GetElementType()).IsEqualTo(typeof(byte));
+        await Assert.That(field.FieldType.GetElementType()).IsEqualTo(typeof(TestTransient));
         await Assert.That(value).IsNotNull();
         await Assert.That(value!.PropertyType).IsEqualTo(typeof(TestTransient).MakeByRefType());
         await Assert.That(genericParameter.GetGenericParameterConstraints()).Contains(typeof(IStandard_Transient));

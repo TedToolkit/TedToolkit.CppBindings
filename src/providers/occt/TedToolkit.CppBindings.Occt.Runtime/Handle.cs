@@ -17,8 +17,9 @@ namespace TedToolkit.CppBindings.Occt;
 /// <typeparam name="T">The exact-layout unmanaged transient projection.</typeparam>
 /// <remarks>
 /// Assigning this reference type aliases the same owner and disposal state. <see cref="Value"/>
-/// provides non-owning access while the owner is alive and undisposed. Keep the native module
-/// loaded until the owner is disposed or finalized.
+/// provides non-owning access only while the Handle is undisposed; callers must not overlap that
+/// access with disposal. The native module containing the release function must remain loaded until
+/// this owner is disposed or finalized.
 /// </remarks>
 public sealed unsafe class Handle<T> : IDisposable, ICppOwner<T>
     where T : unmanaged, IStandard_Transient
@@ -66,7 +67,13 @@ public sealed unsafe class Handle<T> : IDisposable, ICppOwner<T>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            return ref *GetLivePointer();
+            var value = Volatile.Read(ref _value);
+            if (value == 0)
+            {
+                ThrowObjectDisposedException();
+            }
+
+            return ref *(T*)value;
         }
     }
 
@@ -89,23 +96,6 @@ public sealed unsafe class Handle<T> : IDisposable, ICppOwner<T>
     ~Handle()
     {
         Release();
-    }
-
-    /// <summary>
-    /// Gets the native address after checking the owner for disposal.
-    /// </summary>
-    /// <returns>The live target address.</returns>
-    /// <exception cref="ObjectDisposedException">This Handle has already been disposed.</exception>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal T* GetLivePointer()
-    {
-        var value = Volatile.Read(ref _value);
-        if (value == 0)
-        {
-            ThrowObjectDisposedException();
-        }
-
-        return (T*)value;
     }
 
     [DoesNotReturn]

@@ -6,7 +6,6 @@
 // -----------------------------------------------------------------------
 
 using TedToolkit.CppBindings.Generator.Semantics;
-using TedToolkit.CppBindings.Occt.Generator.Services;
 using TedToolkit.RoslynHelper.Syntaxes;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Modules;
@@ -29,7 +28,7 @@ internal sealed class CompilerProbeModuleTests
 
         OcctCompilerProbeModule.CompleteRecords(
             [value, owned, handle,],
-            "0\t8\t8\t1\t1\t1\t0\n1\t16\t8\t0\t0\t1\t0\n2\t24\t8\t0\t0\t1\t0\n");
+            "0\t8\t8\t1\t1\t1\n1\t16\t8\t0\t0\t1\n2\t24\t8\t0\t0\t1\n");
 
         await Assert.That(value.ObjectKind).IsEqualTo(NativeObjectKind.Value);
         await Assert.That(value.Alignment).IsEqualTo(8);
@@ -50,7 +49,7 @@ internal sealed class CompilerProbeModuleTests
     {
         var owned = CreateRecord("Owned", 16, isTransient: false, includeDestructor: false);
 
-        OcctCompilerProbeModule.CompleteRecords([owned,], "0\t16\t8\t0\t0\t1\t0\n");
+        OcctCompilerProbeModule.CompleteRecords([owned,], "0\t16\t8\t0\t0\t1\n");
 
         await Assert.That(owned.MethodModels.Single().Type).IsEqualTo(MethodModelType.DELETE);
         await Assert.That(owned.MethodModels.Single().NativeExportName).IsEqualTo("Owned_Destroy");
@@ -65,7 +64,7 @@ internal sealed class CompilerProbeModuleTests
     {
         var record = CreateRecord("Cocoa_LocalPool", 16, isTransient: false, includeDestructor: true);
 
-        OcctCompilerProbeModule.CompleteRecords([record,], "0\t16\t8\t0\t0\t1\t0\n");
+        OcctCompilerProbeModule.CompleteRecords([record,], "0\t16\t8\t0\t0\t1\n");
 
         await Assert.That(record.MethodModels).IsEmpty();
         await Assert.That(record.Type.CppTypeName).IsEqualTo("Cocoa_LocalPool");
@@ -82,28 +81,8 @@ internal sealed class CompilerProbeModuleTests
 
         await Assert.That(() => OcctCompilerProbeModule.CompleteRecords(
                 [record,],
-                "0\t16\t8\t1\t1\t1\t0\n"))
+                "0\t16\t8\t1\t1\t1\n"))
             .Throws<InvalidOperationException>();
-    }
-
-    /// <summary>
-    /// Verifies native handle offsets reach the generated layout metadata.
-    /// </summary>
-    /// <param name="offset">The compiler-reported offset or unsupported-layout sentinel.</param>
-    /// <returns>A task that completes when the generated layout is verified.</returns>
-    [Test]
-    [Arguments(16L)]
-    [Arguments(-1L)]
-    public async Task Should_emit_the_probed_handle_layout_Async(long offset)
-    {
-        var record = CreateRecord("OffsetTarget", 40, isTransient: true, includeDestructor: false);
-        OcctCompilerProbeModule.CompleteRecords([record,], $"0\t40\t8\t0\t0\t1\t{offset}\n");
-        var profile = OcctSemanticProfile.CreateEmissionProfile("OffsetProbe", isInternal: false);
-        var code = await new BindingManagedEmitter(record, profile).GenerateAsync(CancellationToken.None)
-            .ConfigureAwait(false);
-
-        await Assert.That(record.IntrusiveHandleBaseOffset).IsEqualTo(offset);
-        await Assert.That(code).Contains($"NativeHandleLayoutAttribute({offset}");
     }
 
     private static RecordModel CreateRecord(

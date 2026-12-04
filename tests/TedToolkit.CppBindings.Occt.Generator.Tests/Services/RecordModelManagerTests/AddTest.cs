@@ -2411,7 +2411,7 @@ internal sealed class AddTest
         var nativeFacts = records.Select(static (record, index) =>
         {
             var trivial = record.Type.CppTypeName is "Box<int>" ? 1 : 0;
-            return $"{index}\t{record.Size}\t4\t{trivial}\t{trivial}\t1\t0\n";
+            return $"{index}\t{record.Size}\t4\t{trivial}\t{trivial}\t1\n";
         });
         OcctCompilerProbeModule.CompleteRecords(records, string.Concat(nativeFacts));
         var completed = manager.RecordModels.ToArray();

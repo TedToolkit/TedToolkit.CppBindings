@@ -6,7 +6,6 @@
 // -----------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -31,82 +30,66 @@ public readonly unsafe struct handle<T>
 #pragma warning restore SA1300, SA1649
     where T : unmanaged, IStandard_Transient
 {
-    private static readonly long NativeBaseOffset =
-        typeof(T).GetCustomAttribute<NativeHandleLayoutAttribute>()?.BaseOffset ?? 0;
-
-    private readonly byte* _value;
+    private readonly T* _value;
 
     private handle(T* value)
     {
-        _value = value is null ? null : (byte*)value + GetNativeHandleBaseOffset();
-    }
-
-    /// <summary>
-    /// Borrows the native target of a managed owner.
-    /// </summary>
-    /// <param name="owner">The live owner of the target.</param>
-    /// <returns>A non-owning view of the same native target.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="owner"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ObjectDisposedException"><paramref name="owner"/> has been disposed.</exception>
-    /// <exception cref="NotSupportedException">The native handle base has no fixed offset.</exception>
-    /// <remarks>
-    /// Keep <paramref name="owner"/> alive and undisposed through the last use of the view and
-    /// its copies. Use a <c>using</c> scope enclosing the call, or
-    /// <see cref="GC.KeepAlive(object)"/> after the last use when lifetime is managed elsewhere.
-    /// Synchronize with any concurrent disposal.
-    /// </remarks>
-    [SuppressMessage(
-        "Usage",
-        "CA2225:Operator overloads have named alternates",
-        Justification = "The native handle carrier exposes the conversion directly for in parameters.")]
-    public static implicit operator handle<T>(Handle<T> owner)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        return new(owner.GetLivePointer());
-    }
-
-    /// <summary>
-    /// Projects a native target pointer into the OCCT handle layout.
-    /// </summary>
-    /// <param name="value">The address of a live native target, or null for an empty handle.</param>
-    /// <returns>A non-owning view of the target.</returns>
-    /// <exception cref="NotSupportedException">The native handle base has no fixed offset.</exception>
-    /// <remarks>
-    /// A non-null address must refer to an actual native <typeparamref name="T"/> object.
-    /// The caller must keep that address stable and its target alive through every use of the
-    /// view and its copies.
-    /// </remarks>
-    [SuppressMessage(
-        "Usage",
-        "CA2225:Operator overloads have named alternates",
-        Justification = "The unsafe pointer conversion directly represents the native handle storage.")]
-    public static implicit operator handle<T>(T* value)
-    {
-        return new(value);
+        _value = value;
     }
 
     /// <summary>
     /// Gets a non-owning reference to the pointed-to native object.
     /// </summary>
     /// <value>The native object referenced by this handle value.</value>
-    /// <exception cref="NotSupportedException">The native handle base has no fixed offset.</exception>
     public ref T Value
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            return ref *(_value is null ? null : (T*)(_value - GetNativeHandleBaseOffset()));
+            return ref *_value;
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long GetNativeHandleBaseOffset()
+    /// <summary>
+    /// Borrows the target from a managed handle owner.
+    /// </summary>
+    /// <param name="owner">The owner of the live native target.</param>
+    /// <returns>A non-owning view of the same native target.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="owner"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="owner"/> has been disposed.</exception>
+    /// <remarks>
+    /// The target's native <c>Standard_Transient</c> base must be at offset zero. Keep
+    /// <paramref name="owner"/> alive and undisposed through the last use of the borrowed view.
+    /// A <c>using</c> scope that encloses the native call keeps the owner alive until disposal.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2225:Operator overloads have named alternates",
+        Justification = "The conversion directly supplies the native handle argument.")]
+    public static implicit operator handle<T>(Handle<T> owner)
     {
-        if (NativeBaseOffset < 0)
+        ArgumentNullException.ThrowIfNull(owner);
+        fixed (T* target = &owner.Value)
         {
-            throw new NotSupportedException("The native handle target has no fixed Standard_Transient base offset.");
+            return new(target);
         }
+    }
 
-        return NativeBaseOffset;
+    /// <summary>
+    /// Borrows the target at a native address.
+    /// </summary>
+    /// <param name="value">The native target address, or null for an empty handle.</param>
+    /// <returns>A non-owning view of the target.</returns>
+    /// <remarks>
+    /// A non-null target must have its native <c>Standard_Transient</c> base at offset zero.
+    /// The caller must keep the target alive at the same address throughout use of the view.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2225:Operator overloads have named alternates",
+        Justification = "The conversion directly supplies the pointer-sized native handle layout.")]
+    public static implicit operator handle<T>(T* value)
+    {
+        return new(value);
     }
 }
