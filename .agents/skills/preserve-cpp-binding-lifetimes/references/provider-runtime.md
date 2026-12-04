@@ -25,6 +25,7 @@
   to use the implicit conversion. Keep the owner alive and undisposed through the call.
 - The implicit conversions from `Handle<T>`, `in T`, and `T*` use the target address as-is. Use
   them for a live, stable native target whose `Standard_Transient` base is at offset zero. For
-  `in T`, bind a `ref` or `ref readonly` alias to the original native target. A value expression
-  can create a temporary, and the conversion does not pin managed storage beyond the conversion.
+  `in T`, bind a `ref` or `ref readonly` alias to the original native target. An ordinary
+  `var` assignment from `owner.Value` copies the struct, and a value expression can create a
+  temporary. The resulting handle stores only the address and relies on the original owner's lifetime.
 - Exercise an ordinary call and a provider failure to verify the intended outcome and cleanup behavior.

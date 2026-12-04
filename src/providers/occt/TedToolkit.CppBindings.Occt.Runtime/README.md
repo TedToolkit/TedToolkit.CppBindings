@@ -37,21 +37,27 @@ Lowercase `handle<T>` can borrow implicitly from a live `Handle<T>`, an `in T` r
 intrusive reference. Use them when the native `Standard_Transient` base is at offset zero and keep
 the target alive at a stable address through the last use of the handle.
 
-Omit the call-site `in` to let a generated factory convert an owning handle to its
-`in handle<T>` argument. The `using` scope keeps the owner alive through the call.
+Pass the owner directly to a generated factory's `in handle<T>` parameter. Omit the call-site
+`in` so C# applies the conversion. The resulting argument carries only the native address, so
+keep the owner alive and undisposed through the call.
 
 ```csharp
+using TedToolkit.CppBindings.Occt;
+
 using var display = Aspect_DisplayConnection.Create();
 using var driver = OpenGl_GraphicDriver.Create(display, false);
 ```
 
-To borrow through `in T`, bind a reference to the original native object first. C# can materialize
-a temporary for a value expression, and the conversion does not keep managed storage pinned after
-it returns.
+To borrow through `in T`, bind a `ref` or `ref readonly` local to the original native object.
+`var connection = display.Value` copies the struct, and C# can also materialize a temporary for a
+value expression passed to `in T`. The resulting handle stores the address of the supplied storage,
+which must stay valid and address-stable through use. With `display` still in scope, pass the
+converted handle to the same factory.
 
 ```csharp
 ref readonly var connection = ref display.Value;
 handle<Aspect_DisplayConnection> borrowed = connection;
+using var driverFromReference = OpenGl_GraphicDriver.Create(in borrowed, false);
 ```
 
 ## Native errors

@@ -26,8 +26,9 @@ point.SetCoord(3.5, 4.75);
 
 The namespace has no platform suffix. Value layouts, generic `Owned<T>`, owning OCCT `Handle<T>`
 and non-owning `handle<T>` retain their separate native semantics. Borrowed references require the
-original owner to remain alive and obey the native invalidation rules. See the
-[Runtime contracts](../TedToolkit.CppBindings.Occt.Runtime/README.md) for lifetime obligations.
+original owner to remain alive and obey the native invalidation rules. See
+[Passing a borrowed handle](../TedToolkit.CppBindings.Occt.Runtime/README.md#passing-a-borrowed-handle)
+for factory call examples and lifetime requirements.
 
 ## Supported surface
 
