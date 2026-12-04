@@ -2290,36 +2290,6 @@ internal sealed class AddTest
     }
 
     /// <summary>
-    /// Verifies an offset native base is emitted on the corresponding managed layout.
-    /// </summary>
-    /// <returns>A task representing the assertions.</returns>
-    [Test]
-    public async Task Should_emit_the_native_handle_base_offset_Async()
-    {
-        using var translationUnit = ParseTranslationUnit("""
-            struct FirstBase { virtual ~FirstBase(); long long Data; };
-            struct Standard_Transient { virtual ~Standard_Transient(); long long RefCount; };
-            struct OffsetTarget : FirstBase, Standard_Transient { long long Value; };
-            """, "__occt__/test.cpp");
-        var record = translationUnit.TranslationUnitDecl.CursorChildren.OfType<CXXRecordDecl>()
-            .Single(static item => item.Name == "OffsetTarget");
-        var model = CreateManager().Add(record);
-        var options = Microsoft.Extensions.Options.Options.Create(new OcctGenerationOptions()
-        {
-            CSharpNamespace = "OffsetProbe",
-            DeclOptions = [],
-            CSharpFolder = new(Path.GetTempPath()),
-            CppFolder = new(Path.GetTempPath()),
-        });
-        var code = await OcctEmitterFactory.Managed(model, options).GenerateAsync(CancellationToken.None)
-            .ConfigureAwait(false);
-
-        await Assert.That(model.IntrusiveHandleBaseOffset).IsEqualTo(16L);
-        await Assert.That(code).Contains("IStandard_Transient.GetNativeHandleBaseOffset()");
-        await Assert.That(code).Contains("return 16;");
-    }
-
-    /// <summary>
     /// Verifies Standard_Transient ancestry is projected independently from other inheritance.
     /// </summary>
     /// <returns>A task that completes when the assertion sequence has finished.</returns>
@@ -2441,7 +2411,7 @@ internal sealed class AddTest
         var nativeFacts = records.Select(static (record, index) =>
         {
             var trivial = record.Type.CppTypeName is "Box<int>" ? 1 : 0;
-            return $"{index}\t{record.Size}\t4\t{trivial}\t{trivial}\t1\n";
+            return $"{index}\t{record.Size}\t4\t{trivial}\t{trivial}\t1\t0\n";
         });
         OcctCompilerProbeModule.CompleteRecords(records, string.Concat(nativeFacts));
         var completed = manager.RecordModels.ToArray();

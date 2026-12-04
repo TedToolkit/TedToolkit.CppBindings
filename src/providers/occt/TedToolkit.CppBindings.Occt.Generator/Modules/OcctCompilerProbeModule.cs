@@ -92,7 +92,7 @@ public sealed class OcctCompilerProbeModule : Module<bool>
     private static string CreateSource(RecordModel[] records)
     {
         var builder = new StringBuilder(
-            "#include <cstddef>\n#include <iostream>\n#include <type_traits>\n"
+            "#include <cstddef>\n#include <cstdint>\n#include <iostream>\n#include <type_traits>\n"
             + "#include <Standard_Handle.hxx>\n#include <Standard_Transient.hxx>\n"
             + "static_assert(sizeof(opencascade::handle<Standard_Transient>) == sizeof(Standard_Transient*));\n"
             + "static_assert(alignof(opencascade::handle<Standard_Transient>) == alignof(Standard_Transient*));\n");
@@ -101,7 +101,28 @@ public sealed class OcctCompilerProbeModule : Module<bool>
             _ = builder.Append("#include <").Append(header).Append(">\n");
         }
 
-        _ = builder.Append("\nint main()\n{\n");
+        _ = builder.Append("""
+
+            template<class T,
+                class = decltype(static_cast<Standard_Transient*>(static_cast<T*>(nullptr))),
+                class = decltype(static_cast<T*>(static_cast<Standard_Transient*>(nullptr)))>
+            std::ptrdiff_t NativeHandleBaseOffset(int) noexcept
+            {
+                // A reversible nonvirtual upcast needs only the layout, without constructing T.
+                alignas(T) std::byte storage[sizeof(T)];
+                auto* target = reinterpret_cast<T*>(storage);
+                auto* base = static_cast<Standard_Transient*>(target);
+                return static_cast<std::ptrdiff_t>(
+                    reinterpret_cast<std::uintptr_t>(base) - reinterpret_cast<std::uintptr_t>(target));
+            }
+
+            template<class T>
+            std::ptrdiff_t NativeHandleBaseOffset(...) noexcept
+            {
+                return -1;
+            }
+
+            """).Append("\nint main()\n{\n");
         for (var index = 0; index < records.Length; index++)
         {
             var type = records[index].Type.CppTypeName;
@@ -110,7 +131,9 @@ public sealed class OcctCompilerProbeModule : Module<bool>
                 .Append(") << '\\t' << std::is_trivially_copyable_v<").Append(type)
                 .Append("> << '\\t' << std::is_trivially_destructible_v<").Append(type)
                 .Append("> << '\\t' << std::is_destructible_v<").Append(type)
-                .Append("> << '\\n';\n");
+                .Append("> << '\\t' << ")
+                .Append(records[index].UsesIntrusiveReferenceCounting ? $"NativeHandleBaseOffset<{type}>(0)" : "0")
+                .Append(" << '\\n';\n");
         }
 
         return builder.Append("    return 0;\n}\n").ToString();
@@ -279,7 +302,7 @@ public sealed class OcctCompilerProbeModule : Module<bool>
         foreach (var line in lines)
         {
             var parts = line.Split('\t');
-            if (parts.Length is not 6
+            if (parts.Length is not 7
                 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var index)
                 || index < 0
                 || index >= records.Length
@@ -288,7 +311,9 @@ public sealed class OcctCompilerProbeModule : Module<bool>
                 || !long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var alignment)
                 || !TryParseBoolean(parts[3], out var triviallyCopyable)
                 || !TryParseBoolean(parts[4], out var triviallyDestructible)
-                || !TryParseBoolean(parts[5], out var isDestructible))
+                || !TryParseBoolean(parts[5], out var isDestructible)
+                || !long.TryParse(parts[6], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture,
+                    out var handleBaseOffset))
             {
                 throw new InvalidOperationException($"Invalid native compiler probe row: '{line}'.");
             }
@@ -301,7 +326,15 @@ public sealed class OcctCompilerProbeModule : Module<bool>
                     + $"size {size}/{record.Size}, alignment {alignment}/{record.Alignment}.");
             }
 
+            if (handleBaseOffset < -1 || handleBaseOffset >= size
+                || (!record.UsesIntrusiveReferenceCounting && handleBaseOffset != 0))
+            {
+                throw new InvalidOperationException(
+                    $"Invalid native handle base offset for '{record.Type.CppTypeName}': {handleBaseOffset}.");
+            }
+
             record.Alignment = alignment;
+            record.IntrusiveHandleBaseOffset = handleBaseOffset;
             record.ObjectKind = GetObjectKind(record, triviallyCopyable, triviallyDestructible);
             if (record.ObjectKind is NativeObjectKind.Value)
             {

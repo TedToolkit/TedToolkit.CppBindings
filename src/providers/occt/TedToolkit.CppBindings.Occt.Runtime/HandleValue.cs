@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -30,6 +31,9 @@ public readonly unsafe struct handle<T>
 #pragma warning restore SA1300, SA1649
     where T : unmanaged, IStandard_Transient
 {
+    private static readonly long NativeBaseOffset =
+        typeof(T).GetCustomAttribute<NativeHandleLayoutAttribute>()?.BaseOffset ?? 0;
+
     private readonly byte* _value;
 
     private handle(T* value)
@@ -98,12 +102,11 @@ public readonly unsafe struct handle<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long GetNativeHandleBaseOffset()
     {
-        var offset = T.GetNativeHandleBaseOffset();
-        if (offset < 0)
+        if (NativeBaseOffset < 0)
         {
             throw new NotSupportedException("The native handle target has no fixed Standard_Transient base offset.");
         }
 
-        return offset;
+        return NativeBaseOffset;
     }
 }

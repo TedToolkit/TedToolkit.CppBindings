@@ -100,10 +100,8 @@ public sealed class BindingManagedEmitter(
         GenerateFields(structDeclaration);
         if (recordDecl.IntrusiveHandleBaseOffset != 0)
         {
-            var name = emissionProfile.ManagedIntrusiveRootInterface + ".GetNativeHandleBaseOffset";
-            structDeclaration.AddMember(Method(name, ReturnType(new DataType("long"))).Static
-                .AddStatement(new Custom(FormattableString.Invariant(
-                    $"return {recordDecl.IntrusiveHandleBaseOffset};"))));
+            structDeclaration.AddAttribute(Attribute(new DataType(emissionProfile.ManagedIntrusiveHandleLayoutAttribute))
+                .AddArgument(Argument(recordDecl.IntrusiveHandleBaseOffset.ToLiteral())));
         }
 
         nameSpace.AddMember(structDeclaration);

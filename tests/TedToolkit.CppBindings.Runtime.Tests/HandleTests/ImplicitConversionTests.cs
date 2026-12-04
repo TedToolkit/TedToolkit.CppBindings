@@ -97,11 +97,6 @@ internal sealed class ImplicitConversionTests
     }
 
     [StructLayout(LayoutKind.Sequential, Size = 16)]
-    private struct OffsetTarget : IStandard_Transient
-    {
-        static long IStandard_Transient.GetNativeHandleBaseOffset()
-        {
-            return sizeof(long);
-        }
-    }
+    [NativeHandleLayout(sizeof(long))]
+    private struct OffsetTarget : IStandard_Transient;
 }

@@ -216,11 +216,6 @@ internal sealed class RecordModelManager(
             .Select(baseSpecifier => CreateBaseRelation(record, baseSpecifier))
             .ToArray();
         result.UsesIntrusiveReferenceCounting = DerivesFromStandardTransient(record, []);
-        if (result.UsesIntrusiveReferenceCounting && record.TypeForDecl.CanonicalType.AsString != "Standard_Transient")
-        {
-            result.IntrusiveHandleBaseOffset = GetIntrusiveHandleBaseOffset(record);
-        }
-
         NativeExportNameBuilder.Assign(result);
 
         return result;
@@ -288,8 +283,7 @@ internal sealed class RecordModelManager(
         var admitted = records.ToHashSet();
         foreach (var record in records.Where(static record => record.TemplateProjection is not null))
         {
-            if (record.IntrusiveHandleBaseOffset != 0
-                || record.FieldModels.Any(static field => field.UsesIntrusiveHandleReferenceStorage)
+            if (record.FieldModels.Any(static field => field.UsesIntrusiveHandleReferenceStorage)
                 || !HasGenericPhysicalLayout(record)
                 || record.TemplateProjection!.GenericArguments.Any(argument =>
                     argument.ReferencedRecord is { } dependency && !admitted.Contains(dependency)))
@@ -1172,25 +1166,6 @@ internal sealed class RecordModelManager(
         return record.Bases.Any(baseSpecifier =>
             baseSpecifier.Type.AsCXXRecordDecl is { } baseRecord
             && DerivesFromStandardTransient(baseRecord, visited));
-    }
-
-    private long GetIntrusiveHandleBaseOffset(CXXRecordDecl record)
-    {
-        var paths = record.Bases.Where(static candidate =>
-            candidate.Type.AsCXXRecordDecl is { } baseRecord
-            && DerivesFromStandardTransient(baseRecord, [])).ToArray();
-        if (paths is not [var path]
-            || path.IsVirtual
-            || clang.getCXXAccessSpecifier(path.Handle) is not CX_CXXAccessSpecifier.CX_CXXPublic)
-        {
-            return -1;
-        }
-
-        var offsetInBits = clang.getOffsetOfBase(record.Handle, path.Handle);
-        var baseOffset = Add(path.Type.AsCXXRecordDecl!.Definition!).IntrusiveHandleBaseOffset;
-        return offsetInBits >= 0 && offsetInBits % 8 is 0 && baseOffset >= 0
-            ? checked((offsetInBits / 8) + baseOffset)
-            : -1;
     }
 
     private BaseRelationModel CreateBaseRelation(CXXRecordDecl record, CXXBaseSpecifier baseSpecifier)

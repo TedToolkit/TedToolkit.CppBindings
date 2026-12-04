@@ -99,8 +99,7 @@ internal sealed class PublicSurfaceTests
         await Assert.That(handleType.GetFields(
                 BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
             .IsEmpty();
-        await Assert.That(typeof(IStandard_Transient).GetMembers().Select(static member => member.Name))
-            .IsEquivalentTo([nameof(IStandard_Transient.GetNativeHandleBaseOffset),]);
+        await Assert.That(typeof(IStandard_Transient).GetMembers()).IsEmpty();
         await Assert.That(typeof(ICppOwner<TestTransient>).GetProperties().Single().PropertyType)
             .IsEqualTo(typeof(TestTransient).MakeByRefType());
     }

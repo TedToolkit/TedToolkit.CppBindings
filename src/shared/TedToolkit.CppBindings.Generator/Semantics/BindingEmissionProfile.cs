@@ -43,6 +43,11 @@ public sealed class BindingEmissionProfile
     public string ManagedBorrowedIntrusiveHandle { get; init; } = "";
 
     /// <summary>
+    /// Gets the fully qualified attribute that carries the native intrusive handle layout.
+    /// </summary>
+    public string ManagedIntrusiveHandleLayoutAttribute { get; init; } = "";
+
+    /// <summary>
     /// Gets the fully qualified managed native-error projection helper.
     /// </summary>
     public required string ManagedNativeErrorProjection { get; init; }
@@ -116,6 +121,7 @@ public sealed class BindingEmissionProfile
             ManagedIntrusiveRootInterface = ManagedIntrusiveRootInterface,
             ManagedOwningIntrusiveHandle = ManagedOwningIntrusiveHandle,
             ManagedBorrowedIntrusiveHandle = ManagedBorrowedIntrusiveHandle,
+            ManagedIntrusiveHandleLayoutAttribute = ManagedIntrusiveHandleLayoutAttribute,
             ManagedNativeErrorProjection = ManagedNativeErrorProjection,
             NativeErrorClearExport = NativeErrorClearExport,
             NativePreamble = NativePreamble,

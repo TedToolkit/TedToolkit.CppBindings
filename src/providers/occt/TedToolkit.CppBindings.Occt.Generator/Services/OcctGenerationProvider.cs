@@ -90,6 +90,7 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
         cancellationToken.ThrowIfCancellationRequested();
         ValidateNativeLibraryVersion(nativeLibraryVersion);
         var records = _records.RecordModels.ToArray();
+        ValidateSharedHandleLayouts(records);
         var catalog = records.ToDictionary(static record => record.Type.CppTypeName, StringComparer.Ordinal);
         var declarations = records.Select(record => new BindingDeclaration(
             record,
@@ -112,6 +113,7 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
                 ManagedType = record.Type.CSharpTypeName,
                 record.Size,
                 record.Alignment,
+                record.IntrusiveHandleBaseOffset,
                 IsGeneric = record.TemplateProjection is not null,
             }),
         });
@@ -177,6 +179,21 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
                 new("RUNTIME_OUTPUT_DIRECTORY", "\"${CMAKE_BINARY_DIR}/$<CONFIG>\""),
             ],
             unityBuild: new(32));
+    }
+
+    private static void ValidateSharedHandleLayouts(IEnumerable<RecordModel> records)
+    {
+        var incompatible = records.Where(static record => record.TemplateProjection is not null)
+            .GroupBy(static record => record.TemplateProjection!.FamilyName, StringComparer.Ordinal)
+            .FirstOrDefault(static family => family.Select(static record => record.IntrusiveHandleBaseOffset)
+                .Distinct().Skip(1).Any());
+        if (incompatible is null)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"Native handle base offsets differ within managed template family '{incompatible.Key}'.");
     }
 
     private void ValidateNativeLibraryVersion(Version? requestedVersion)

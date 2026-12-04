@@ -66,6 +66,7 @@ internal sealed class PublicSurfaceTests
                 "TedToolkit.CppBindings.Occt.Handle`1",
                 "TedToolkit.CppBindings.Occt.handle`1",
                 "TedToolkit.CppBindings.Occt.IStandard_Transient",
+                "TedToolkit.CppBindings.Occt.NativeHandleLayoutAttribute",
                 "TedToolkit.CppBindings.Occt.NativeErrorProjection",
                 "TedToolkit.CppBindings.Occt.IOcctException",
                 "TedToolkit.CppBindings.Occt.OcctException",
