@@ -73,6 +73,6 @@ internal sealed class PublicSurfaceTests
             ]);
         await Assert.That(assembly.GetReferencedAssemblies().Select(static dependency => dependency.Name))
             .Contains("TedToolkit.CppBindings.Runtime");
-        await Assert.That(typeof(handle<int>).GetInterfaces()).IsEmpty();
+        await Assert.That(typeof(handle<>).GetInterfaces()).IsEmpty();
     }
 }

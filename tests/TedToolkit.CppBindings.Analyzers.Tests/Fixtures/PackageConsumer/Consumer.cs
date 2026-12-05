@@ -46,7 +46,7 @@ public static unsafe class Consumer
     }
 #endif
 #if BORROWED
-    public static ref int Borrow(in handle<int> value) => ref value.Value;
+    public static ref Transient Borrow(in handle<Transient> value) => ref value.Value;
 #endif
 }
 
@@ -57,7 +57,7 @@ public sealed class OtherLibraryOwner : ICppOwner<int>
     public ref int Value => ref value;
 }
 #endif
-#if OCCT_HOOK || OCCT_LIFETIME
+#if OCCT_HOOK || OCCT_LIFETIME || BORROWED
 public struct Transient : IStandard_Transient
 {
     public int Number;

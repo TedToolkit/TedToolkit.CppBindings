@@ -35,7 +35,7 @@ jobs:
       VCPKG_ROOT: ${{ github.workspace }}\.vcpkg
       VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}\Build\WindowsTriplets
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.vcpkg-binary-cache
-      VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-0611577cb91e188502a6757f402d7ff5a7ff3af8
+      VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-release-0611577cb91e188502a6757f402d7ff5a7ff3af8
       TEDTOOLKIT_NATIVE_SCRATCH_ROOT: ${{ github.workspace }}\output
       CPPBINDINGS_PACKAGE_VERSION: ${{ needs.release-inputs.outputs.version }}
       CPPBINDINGS_WINDOWS_ISOLATION_REPORT: ${{ github.workspace }}\out\verification\ci

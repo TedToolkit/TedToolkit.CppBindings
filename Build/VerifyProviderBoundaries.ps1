@@ -369,7 +369,7 @@ foreach ($requiredWorkflowText in @(
         'ref: 0611577cb91e188502a6757f402d7ff5a7ff3af8',
         'cmake==4.4.3',
         'VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}\Build\WindowsTriplets',
-        'VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-0611577cb91e188502a6757f402d7ff5a7ff3af8',
+        'VCPKG_CACHE_KEY_PREFIX: vcpkg-windows-x64-release-0611577cb91e188502a6757f402d7ff5a7ff3af8',
         'uses: actions/cache/restore@v6.1.0',
         'key: ${{ env.VCPKG_CACHE_KEY_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}',
         '${{ env.VCPKG_CACHE_KEY_PREFIX }}-',
@@ -388,6 +388,11 @@ foreach ($requiredWorkflowText in @(
         throw "The Windows CI workflow is missing '$requiredWorkflowText'."
     }
 }
+$windowsTriplet = Get-Content -LiteralPath (Join-Path $repository 'Build/WindowsTriplets/x64-windows.cmake') -Raw
+if ($windowsTriplet -notmatch '(?m)^set\(VCPKG_BUILD_TYPE release\)\s*$') {
+    throw 'The Windows package verification lane must build Release vcpkg dependencies.'
+}
+
 $vcpkgRestoreIndex = $windowsWorkflow.IndexOf(
     'uses: actions/cache/restore@v6.1.0',
     [StringComparison]::Ordinal)

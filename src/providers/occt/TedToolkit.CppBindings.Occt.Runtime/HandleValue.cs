@@ -32,6 +32,11 @@ public readonly unsafe struct handle<T>
 {
     private readonly T* _value;
 
+    private handle(T* value)
+    {
+        _value = value;
+    }
+
     /// <summary>
     /// Gets a non-owning reference to the pointed-to native object.
     /// </summary>
@@ -43,5 +48,48 @@ public readonly unsafe struct handle<T>
         {
             return ref *_value;
         }
+    }
+
+    /// <summary>
+    /// Borrows the native target identified by a reference.
+    /// </summary>
+    /// <param name="value">A reference to a live native target at a stable address.</param>
+    /// <returns>A non-owning view of the original target.</returns>
+    /// <remarks>
+    /// Pass a <c>ref</c> or <c>ref readonly</c> alias of the native target. The conversion stores
+    /// the address without copying the target, pinning managed storage beyond the conversion, or extending
+    /// its lifetime. Keep the target alive at the same address throughout use of the view.
+    /// For use as an OCCT intrusive handle, the target must have a native
+    /// <c>Standard_Transient</c> base at offset zero.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2225:Operator overloads have named alternates",
+        Justification = "The conversion directly supplies the native handle argument.")]
+    public static implicit operator handle<T>(in T value)
+    {
+        fixed (T* target = &value)
+        {
+            return new(target);
+        }
+    }
+
+    /// <summary>
+    /// Borrows the target at a native address.
+    /// </summary>
+    /// <param name="value">The native target address, or null for an empty handle.</param>
+    /// <returns>A non-owning view of the target.</returns>
+    /// <remarks>
+    /// The caller must keep the target alive at the same address throughout use of the view.
+    /// For use as an OCCT intrusive handle, a non-null target must have a native
+    /// <c>Standard_Transient</c> base at offset zero.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2225:Operator overloads have named alternates",
+        Justification = "The conversion directly supplies the pointer-sized native handle layout.")]
+    public static implicit operator handle<T>(T* value)
+    {
+        return new(value);
     }
 }
