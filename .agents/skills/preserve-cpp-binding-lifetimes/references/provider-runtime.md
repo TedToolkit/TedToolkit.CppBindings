@@ -20,12 +20,13 @@
 
 ## Occt
 
-- Preserve the distinction between the owning `Handle<T>` and the non-owning lowercase `handle<T>` storage projection.
+- Keep the owning `Handle<T>` constrained to `unmanaged, IStandard_Transient` and the non-owning
+  `handle<T>` layout constrained to `unmanaged`. The owner declares its conversion to the layout.
 - For a generated `in handle<T>` argument, pass a live `Handle<T>` directly without call-site `in`
   to use the implicit conversion. Keep the owner alive and undisposed through the call.
-- The implicit conversions from `Handle<T>`, `in T`, and `T*` use the target address as-is. Use
-  them for a live, stable native target whose `Standard_Transient` base is at offset zero. For
-  `in T`, bind a `ref` or `ref readonly` alias to the original native target. An ordinary
-  `var` assignment from `owner.Value` copies the struct, and a value expression can create a
-  temporary. The resulting handle stores only the address and relies on the original owner's lifetime.
+- The implicit conversions from `Handle<T>`, `in T`, and `T*` use the target address as-is. When
+  passing the result as an OCCT intrusive handle, use a live, stable native target whose
+  `Standard_Transient` base is at offset zero. For `in T`, bind a `ref` or `ref readonly` alias to
+  the original native target. An ordinary `var` assignment from `owner.Value` copies the struct,
+  and a value expression can create a temporary. The handle relies on the original owner's lifetime.
 - Exercise an ordinary call and a provider failure to verify the intended outcome and cleanup behavior.

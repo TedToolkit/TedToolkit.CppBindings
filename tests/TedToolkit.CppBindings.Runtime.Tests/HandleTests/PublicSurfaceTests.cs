@@ -26,9 +26,9 @@ internal sealed class PublicSurfaceTests
     [Test]
     public async Task Should_expose_pointer_sized_non_owning_handle_value_Async()
     {
-        var handleType = typeof(handle<TestTransient>);
+        var handleType = typeof(handle<int>);
         var field = handleType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic).Single();
-        var value = handleType.GetProperty(nameof(handle<TestTransient>.Value));
+        var value = handleType.GetProperty(nameof(handle<int>.Value));
         var genericParameter = typeof(handle<>).GetGenericArguments().Single();
         var methods = handleType.GetMethods(
             BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly);
@@ -37,27 +37,26 @@ internal sealed class PublicSurfaceTests
         await Assert.That(handleType.IsByRefLike).IsFalse();
         await Assert.That(typeof(IDisposable).IsAssignableFrom(handleType)).IsFalse();
         await Assert.That(handleType.StructLayoutAttribute?.Value).IsEqualTo(LayoutKind.Sequential);
-        await Assert.That(Unsafe.SizeOf<handle<TestTransient>>()).IsEqualTo(IntPtr.Size);
-        await Assert.That(RuntimeHelpers.IsReferenceOrContainsReferences<handle<TestTransient>>()).IsFalse();
+        await Assert.That(Unsafe.SizeOf<handle<int>>()).IsEqualTo(IntPtr.Size);
+        await Assert.That(RuntimeHelpers.IsReferenceOrContainsReferences<handle<int>>()).IsFalse();
         await Assert.That(field.FieldType.IsPointer).IsTrue();
-        await Assert.That(field.FieldType.GetElementType()).IsEqualTo(typeof(TestTransient));
+        await Assert.That(field.FieldType.GetElementType()).IsEqualTo(typeof(int));
         await Assert.That(value).IsNotNull();
-        await Assert.That(value!.PropertyType).IsEqualTo(typeof(TestTransient).MakeByRefType());
-        await Assert.That(genericParameter.GetGenericParameterConstraints()).Contains(typeof(IStandard_Transient));
+        await Assert.That(value!.PropertyType).IsEqualTo(typeof(int).MakeByRefType());
+        await Assert.That(genericParameter.GetGenericParameterConstraints()).IsEquivalentTo([typeof(ValueType),]);
         await Assert.That(methods.Select(static method => method.Name))
-            .IsEquivalentTo(["get_Value", "op_Implicit", "op_Implicit", "op_Implicit",]);
+            .IsEquivalentTo(["get_Value", "op_Implicit", "op_Implicit",]);
         await Assert.That(methods.Where(static method => method.Name == "op_Implicit")
             .Select(static method => method.GetParameters().Single())
             .Select(static parameter => (parameter.ParameterType, parameter.IsIn)))
             .IsEquivalentTo([
-                (typeof(Handle<TestTransient>), false),
-                (typeof(TestTransient).MakeByRefType(), true),
-                (typeof(TestTransient).MakePointerType(), false),
+                (typeof(int).MakeByRefType(), true),
+                (typeof(int).MakePointerType(), false),
             ]);
     }
 
     /// <summary>
-    /// Verifies that Handle exposes only the approved public construction, value, and disposal surface.
+    /// Verifies the owner surface, including its implicit borrowing conversion.
     /// </summary>
     /// <returns>A task that completes when the public-surface assertions finish.</returns>
     [Test]
@@ -69,9 +68,8 @@ internal sealed class PublicSurfaceTests
         var parameters = constructor.GetParameters();
         var value = handleType.GetProperty(nameof(Handle<TestTransient>.Value));
         var declaredMethods = handleType
-            .GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
-            .Select(static method => method.Name)
-            .ToArray();
+            .GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly);
+        var conversion = declaredMethods.Single(static method => method.Name == "op_Implicit");
         var genericParameter = handleDefinition.GetGenericArguments().Single();
         var genericConstraints = genericParameter.GetGenericParameterConstraints();
 
@@ -98,7 +96,10 @@ internal sealed class PublicSurfaceTests
             .Count().IsEqualTo(1);
         await Assert.That(value).IsNotNull();
         await Assert.That(value!.PropertyType).IsEqualTo(typeof(TestTransient).MakeByRefType());
-        await Assert.That(declaredMethods).IsEquivalentTo(["Dispose", "get_Value",]);
+        await Assert.That(declaredMethods.Select(static method => method.Name))
+            .IsEquivalentTo(["Dispose", "get_Value", "op_Implicit",]);
+        await Assert.That(conversion.ReturnType).IsEqualTo(typeof(handle<TestTransient>));
+        await Assert.That(conversion.GetParameters().Single().ParameterType).IsEqualTo(handleType);
         await Assert.That(handleType.GetEvents(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
             .IsEmpty();
         await Assert.That(handleType.GetFields(

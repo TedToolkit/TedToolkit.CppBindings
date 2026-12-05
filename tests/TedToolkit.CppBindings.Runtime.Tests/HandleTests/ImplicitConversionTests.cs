@@ -31,6 +31,16 @@ internal sealed class ImplicitConversionTests
     }
 
     /// <summary>
+    /// Verifies that reference and pointer views alias unmanaged storage without a transient marker.
+    /// </summary>
+    /// <returns>A task that completes when the aliasing assertion finishes.</returns>
+    [Test]
+    public async Task Should_alias_unmanaged_storage_without_a_transient_marker_Async()
+    {
+        await Assert.That(AliasesUnmarkedTarget()).IsTrue();
+    }
+
+    /// <summary>
     /// Verifies that converting a native reference preserves its address.
     /// </summary>
     /// <returns>A task that completes when the reference and mutation assertions finish.</returns>
@@ -79,6 +89,15 @@ internal sealed class ImplicitConversionTests
         borrowed.Value.Value = 23;
 
         return (Unsafe.AreSame(ref Unsafe.AsRef(in target), ref borrowed.Value), owner.Value.Value);
+    }
+
+    private static unsafe bool AliasesUnmarkedTarget()
+    {
+        var target = 7;
+        handle<int> referenceView = target;
+        handle<int> pointerView = &target;
+        return Unsafe.AreSame(ref target, ref referenceView.Value)
+            && Unsafe.AreSame(ref target, ref pointerView.Value);
     }
 
     private static unsafe void BorrowAfterDisposal()

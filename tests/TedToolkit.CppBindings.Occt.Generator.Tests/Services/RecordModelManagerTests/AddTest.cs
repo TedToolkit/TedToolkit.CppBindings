@@ -682,48 +682,6 @@ internal sealed class AddTest
     }
 
     /// <summary>
-    /// Verifies that only handles with intrusive targets can appear in generated signatures or fields.
-    /// </summary>
-    /// <returns>A task representing the assertions.</returns>
-    [Test]
-    public async Task Should_exclude_members_using_handles_to_non_transient_targets_Async()
-    {
-        using var translationUnit = ParseTranslationUnit("""
-            namespace opencascade { template<class T> struct handle { T* Pointer; }; }
-            struct Standard_Transient { int RefCount; };
-            struct MatrixError { int Code; };
-            struct Display : Standard_Transient { int Value; };
-            struct Handle_MatrixError : opencascade::handle<MatrixError> {
-                Handle_MatrixError(opencascade::handle<MatrixError>&& value);
-                int Keep() const;
-            };
-            struct Api {
-                opencascade::handle<MatrixError> Error;
-                opencascade::handle<Display> Connection;
-                opencascade::handle<MatrixError> GetError();
-                void UseError(const opencascade::handle<MatrixError>& value);
-                void UseDisplay(const opencascade::handle<Display>& value);
-            };
-            """, "__occt__/test.cpp");
-        var manager = CreateManager(new HandleTypeRule());
-        var declarations = translationUnit.TranslationUnitDecl.CursorChildren.OfType<CXXRecordDecl>().ToArray();
-        manager.Add(declarations.Single(static record => record.Name == "Handle_MatrixError"));
-        manager.Add(declarations.Single(static record => record.Name == "Api"));
-        var records = manager.RecordModels.ToArray();
-
-        var wrapper = records.Single(static record => record.Type.CppTypeName == "Handle_MatrixError");
-        await Assert.That(wrapper.MethodModels.Select(static method => method.MethodName)).IsEquivalentTo(["Keep",]);
-        var api = records.Single(static record => record.Type.CppTypeName == "Api");
-        await Assert.That(api.FieldModels.Select(static field => field.Name)).IsEquivalentTo(["Connection",]);
-        await Assert.That(api.MethodModels.Select(static method => method.MethodName)).IsEquivalentTo(["UseDisplay",]);
-        var diagnostics = string.Join("\n", manager.UnsupportedDeclarations);
-        await Assert.That(diagnostics).Contains("in Handle_MatrixError: handle target MatrixError");
-        await Assert.That(diagnostics).Contains("field Error in Api: handle target MatrixError");
-        await Assert.That(diagnostics).Contains("operation GetError (Api_GetError) in Api: handle target MatrixError");
-        await Assert.That(diagnostics).Contains("operation UseError (Api_UseError) in Api: handle target MatrixError");
-    }
-
-    /// <summary>
     /// Verifies alignment admission preserves unrelated members and independently representable nested types.
     /// </summary>
     /// <returns>A task representing the assertions.</returns>

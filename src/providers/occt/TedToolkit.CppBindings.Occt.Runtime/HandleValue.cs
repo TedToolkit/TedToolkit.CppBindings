@@ -28,7 +28,7 @@ namespace TedToolkit.CppBindings.Occt;
 #pragma warning disable SA1300, SA1649
 public readonly unsafe struct handle<T>
 #pragma warning restore SA1300, SA1649
-    where T : unmanaged, IStandard_Transient
+    where T : unmanaged
 {
     private readonly T* _value;
 
@@ -51,31 +51,6 @@ public readonly unsafe struct handle<T>
     }
 
     /// <summary>
-    /// Borrows the target from a managed handle owner.
-    /// </summary>
-    /// <param name="owner">The owner of the live native target.</param>
-    /// <returns>A non-owning view of the same native target.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="owner"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ObjectDisposedException"><paramref name="owner"/> has been disposed.</exception>
-    /// <remarks>
-    /// The target's native <c>Standard_Transient</c> base must be at offset zero. Keep
-    /// <paramref name="owner"/> alive and undisposed through the last use of the borrowed view.
-    /// A <c>using</c> scope that encloses the native call keeps the owner alive until disposal.
-    /// </remarks>
-    [SuppressMessage(
-        "Usage",
-        "CA2225:Operator overloads have named alternates",
-        Justification = "The conversion directly supplies the native handle argument.")]
-    public static implicit operator handle<T>(Handle<T> owner)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        fixed (T* target = &owner.Value)
-        {
-            return new(target);
-        }
-    }
-
-    /// <summary>
     /// Borrows the native target identified by a reference.
     /// </summary>
     /// <param name="value">A reference to a live native target at a stable address.</param>
@@ -83,8 +58,9 @@ public readonly unsafe struct handle<T>
     /// <remarks>
     /// Pass a <c>ref</c> or <c>ref readonly</c> alias of the native target. The conversion stores
     /// the address without copying the target, pinning managed storage beyond the conversion, or extending
-    /// its lifetime. The target's native <c>Standard_Transient</c> base must be at offset zero.
-    /// Keep the target alive at the same address throughout use of the view.
+    /// its lifetime. Keep the target alive at the same address throughout use of the view.
+    /// For use as an OCCT intrusive handle, the target must have a native
+    /// <c>Standard_Transient</c> base at offset zero.
     /// </remarks>
     [SuppressMessage(
         "Usage",
@@ -104,8 +80,9 @@ public readonly unsafe struct handle<T>
     /// <param name="value">The native target address, or null for an empty handle.</param>
     /// <returns>A non-owning view of the target.</returns>
     /// <remarks>
-    /// A non-null target must have its native <c>Standard_Transient</c> base at offset zero.
     /// The caller must keep the target alive at the same address throughout use of the view.
+    /// For use as an OCCT intrusive handle, a non-null target must have a native
+    /// <c>Standard_Transient</c> base at offset zero.
     /// </remarks>
     [SuppressMessage(
         "Usage",
