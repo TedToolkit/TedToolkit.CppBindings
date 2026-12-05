@@ -548,17 +548,18 @@ internal sealed class AddTest
         var qualifier = readOnly ? "const " : "";
         var nativeDeclaration = $$"""
             namespace opencascade { template<class T> struct handle { T* Pointer; }; }
+            struct Standard_Transient { int RefCount; };
             struct Node;
-            struct Leaf { int Value; };
-            struct Self { opencascade::handle<Self> Next; };
-            struct Storage {
+            struct Leaf : Standard_Transient { int Value; };
+            struct Self : Standard_Transient { opencascade::handle<Self> Next; };
+            struct Storage : Standard_Transient {
                 char Prefix;
                 {{qualifier}}opencascade::handle<Node> Head;
                 opencascade::handle<Leaf> Other;
                 Self SelfReference;
                 int Value;
             };
-            struct Node { {{tail}} Tail; int Value; };
+            struct Node : Standard_Transient { {{tail}} Tail; int Value; };
             """;
         using var translationUnit = ParseTranslationUnit(nativeDeclaration);
         var manager = CreateManager(new HandleTypeRule());

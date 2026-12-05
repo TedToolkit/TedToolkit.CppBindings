@@ -78,6 +78,30 @@ public sealed unsafe class Handle<T> : IDisposable, ICppOwner<T>
     }
 
     /// <summary>
+    /// Borrows the native target owned by the handle.
+    /// </summary>
+    /// <param name="owner">The owner of the live native target.</param>
+    /// <returns>A non-owning view of the same native target.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="owner"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="owner"/> has been disposed.</exception>
+    /// <remarks>
+    /// The target's native <c>Standard_Transient</c> base must be at offset zero. Keep
+    /// <paramref name="owner"/> alive and undisposed through the last use of the borrowed view.
+    /// A <c>using</c> scope that encloses the native call keeps the owner alive until disposal.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2225:Operator overloads have named alternates",
+        Justification = "The conversion directly supplies the native handle argument.")]
+    public static implicit operator handle<T>(Handle<T> owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        // Value returns by reference for the in T conversion.
+        return owner.Value;
+    }
+
+    /// <summary>
     /// Releases the adopted intrusive native reference at most once.
     /// </summary>
     /// <remarks>

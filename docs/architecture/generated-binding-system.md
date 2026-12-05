@@ -217,10 +217,10 @@ The ownership categories are:
 - Proved trivial native values are ordinary copyable structs and require no disposal.
 - A `Standard_Transient` exact-layout struct is owned by Runtime's sealed invariant
   `Handle<T>`. Its only declared public members are
-  `Handle(T* value, delegate* unmanaged[Cdecl]<T*, void> release)`, `ref T Value`, and
-  `Dispose()`. Construction adopts one already-owned intrusive reference without retaining it. The
-  Handle stores the address of an object whose storage and final destruction remain governed by C++
-  reference counting; it does not contain or own that storage.
+  `Handle(T* value, delegate* unmanaged[Cdecl]<T*, void> release)`, `ref T Value`,
+  `Dispose()`, and the implicit conversion to `handle<T>`. Construction adopts one already-owned
+  intrusive reference without retaining it. The owner stores the object's address. C++ reference
+  counting governs the object's storage and final destruction.
   Disposal atomically detaches the managed owner slot and calls the matching non-throwing native
   `void(T*)` intrusive-release export at most once. `Value` is a non-owning direct data view, throws
   after disposal, does not extend lifetime, and must not overlap disposal. A reference already
@@ -279,15 +279,23 @@ decision for the consumer. The returned reference retains the C++ owner-lifetime
 requirements, which generated API documentation must state explicitly.
 
 OCCT smart-pointer storage has two distinct managed projections. Lowercase `handle<T>` is a
-pointer-sized exact-layout struct with one private `T*` field and a non-owning `ref T Value` view;
-it exposes no raw pointer, construction, conversion, retention, release, or disposal API.
-C++ `const opencascade::handle<T>&` and
-`opencascade::handle<T>&` therefore become `ref readonly handle<T>` and `ref handle<T>`.
+pointer-sized exact-layout struct constrained to `unmanaged`, with one private `T*` field and
+a non-owning `ref T Value` view.
+A C++ `const opencascade::handle<T>&` parameter becomes `in handle<T>`. Borrowed const and mutable
+reference results become `ref readonly handle<T>` and `ref handle<T>`, respectively.
 Uppercase `Handle<T>` remains the managed owner of one intrusive reference received from an owning
 native result. An `opencascade::handle<T>` returned by value therefore becomes `Handle<T>`, while
 the lowercase type remains the representation for fields, parameters, and borrowed references.
 The compiler probe proves the native handle specialization has pointer size and alignment before
 generated code relies on the lowercase layout.
+
+Uppercase `Handle<T>` declares the implicit owner conversion to `handle<T>`. The lowercase
+layout declares implicit conversions from `in T` and `T*`. All three store the supplied address
+directly. When passing a converted view to OCCT as an intrusive handle, its native
+`Standard_Transient` subobject must start at that address. The `in T` conversion takes the address
+of the argument reference. Use a `ref` or `ref readonly` alias of the original native target,
+since C# may create a temporary for a value expression. Keep the target live and at a stable address
+throughout use of the view. The conversion performs no native retain and adds no lifetime tracking.
 
 When a direct handle<T> field participates in an evidenced cyclic managed type-loading failure on
 the pinned runtime, its containing layout uses private pointer-sized storage at the same native
@@ -483,8 +491,8 @@ generated and proved platform binding artifact; replacing only the native asset 
 - Keep layout structs non-owning and non-disposable. Mark only supported non-transient RAII layouts
   with `ICppRaii`, and keep transient and non-transient ownership in their distinct Runtime
   reference owners.
-- Preserve `Handle<T>`'s exact three-member public surface and direct `T*` release contract unless
-  this architecture is explicitly revised first.
+- Preserve `Handle<T>`'s construction, value access, disposal, implicit borrowing conversion,
+  and direct `T*` release contract unless this architecture is explicitly revised first.
 - Expose only a simple non-owning `ref T Value` data view from each owner. Do not add a callback,
   invocation lease, `DangerousValue`, or a second address-access API to make direct access appear
   lifetime-safe.
