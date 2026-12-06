@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Projects', 'Record', 'Validate', 'Publish')]
+    [ValidateSet('Version', 'Projects', 'Record', 'Validate', 'Publish')]
     [string] $Mode,
 
     [ValidateSet('win-x64', 'linux-x64', 'osx-arm64')]
@@ -14,7 +14,17 @@ param(
     [string] $Commit,
 
     [ValidatePattern('^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(\.[1-9][0-9]*)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$')]
-    [string] $Version
+    [string] $Version,
+
+    [ValidatePattern('^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$')]
+    [string] $BaseVersion,
+
+    [AllowEmptyCollection()]
+    [AllowNull()]
+    [string[]] $ExistingTags,
+
+    [ValidateRange(0, 300)]
+    [int] $RetryDelaySeconds = 10
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +39,73 @@ $platforms = [ordered]@{
     'osx-arm64' = 'MacOS'
 }
 $providers = @('Occt', 'Cgal', 'Fcl', 'Manifold', 'Smlib')
+
+function Resolve-ReleaseVersion {
+    param(
+        [string] $TargetCommit,
+        [string] $DateVersion,
+        [AllowEmptyCollection()]
+        [AllowNull()]
+        [string[]] $TagLines
+    )
+
+    if (-not $DateVersion) {
+        $timestamp = (& git show -s --format=%ct $TargetCommit) | Select-Object -First 1
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($timestamp)) {
+            throw "Unable to resolve commit timestamp for '$TargetCommit'."
+        }
+        $utc = [DateTimeOffset]::FromUnixTimeSeconds([long] $timestamp.Trim()).UtcDateTime
+        $DateVersion = "$($utc.Year).$($utc.Month).$($utc.Day)"
+    }
+    if ($null -eq $TagLines) {
+        $TagLines = @(& git ls-remote --tags origin "refs/tags/$DateVersion" "refs/tags/$DateVersion.*")
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to query existing release tags for '$DateVersion'."
+        }
+    }
+
+    $tagCommits = @{}
+    foreach ($line in $TagLines) {
+        if ($line -match '^([0-9a-fA-F]{40})\s+refs/tags/([^\s]+?)(\^\{\})?$') {
+            $name = $Matches[2]
+            if ($Matches.ContainsKey(3) -or -not $tagCommits.ContainsKey($name)) {
+                $tagCommits[$name] = $Matches[1].ToLowerInvariant()
+            }
+        }
+    }
+
+    $pattern = '^' + [regex]::Escape($DateVersion) + '(?:\.([0-9]+))?$'
+    $commitRev = -1
+    $maxRev = -1
+    foreach ($entry in $tagCommits.GetEnumerator()) {
+        if ($entry.Key -notmatch $pattern) { continue }
+        $rev = if ($Matches.ContainsKey(1)) { [int] $Matches[1] } else { 0 }
+        if ($entry.Value -ceq $TargetCommit.ToLowerInvariant() -and $rev -gt $commitRev) { $commitRev = $rev }
+        if ($rev -gt $maxRev) { $maxRev = $rev }
+    }
+
+    $selected = if ($commitRev -ge 0) { $commitRev } elseif ($maxRev -ge 0) { $maxRev + 1 } else { 0 }
+    if ($selected -eq 0) { return $DateVersion }
+    return "$DateVersion.$selected"
+}
+
+function Push-ReleasePackage([string] $Path) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $global:LASTEXITCODE = 0
+        & dotnet nuget push $Path --source $env:NUGET_SOURCE --api-key $env:NUGET_API_KEY --timeout 900 --skip-duplicate
+        if ($LASTEXITCODE -eq 0) {
+            return
+        }
+        if ($attempt -eq 3) {
+            throw "Publishing '$Path' failed with exit code $LASTEXITCODE."
+        }
+        Write-Warning "Publishing '$Path' failed on attempt $attempt. Retrying."
+        if ($RetryDelaySeconds -gt 0) {
+            Start-Sleep -Seconds ($RetryDelaySeconds * $attempt)
+        }
+    }
+}
 
 function Get-ReleaseProjects([string] $RuntimeId) {
     if ($RuntimeId -ceq 'win-x64') {
@@ -153,6 +230,14 @@ function Get-ReleaseLane {
     }
 }
 
+if ($Mode -eq 'Version') {
+    if (-not $Commit) {
+        throw "Specify -Commit for '$Mode'."
+    }
+    $tagLines = if ($PSBoundParameters.ContainsKey('ExistingTags')) { $ExistingTags } else { $null }
+    Resolve-ReleaseVersion -TargetCommit $Commit -DateVersion $BaseVersion -TagLines $tagLines
+    return
+}
 if ($Mode -in @('Projects', 'Record') -and -not $Lane) {
     throw "Specify -Lane for '$Mode'."
 }
@@ -187,9 +272,6 @@ if ($Mode -eq 'Publish') {
         throw 'NuGet publication requires NUGET_SOURCE and NUGET_API_KEY.'
     }
     foreach ($path in $paths) {
-        & dotnet nuget push $path --source $env:NUGET_SOURCE --api-key $env:NUGET_API_KEY --skip-duplicate
-        if ($LASTEXITCODE -ne 0) {
-            throw "Publishing '$path' failed with exit code $LASTEXITCODE."
-        }
+        Push-ReleasePackage $path
     }
 }
