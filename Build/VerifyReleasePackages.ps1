@@ -10,6 +10,7 @@ $commit = 'a' * 40
 $version = '2026.11.10'
 $lanes = @{ 'win-x64' = 'Windows'; 'linux-x64' = 'Linux'; 'osx-arm64' = 'MacOS' }
 $pushes = [Collections.Generic.List[string]]::new()
+$failuresByPackage = @{}
 
 function New-FixturePackage([string] $Path, [string] $Id, [string] $PackageVersion, [string] $NativeRid) {
     $archive = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Create)
@@ -48,10 +49,18 @@ function Assert-ReleaseRejected([string] $Reason) {
 }
 
 function Invoke-FixturePublisher {
-    if ($args[0] -ne 'nuget' -or $args[1] -ne 'push' -or '--skip-duplicate' -cnotin $args) {
+    $timeoutIndex = [Array]::IndexOf($args, '--timeout')
+    if ($args[0] -ne 'nuget' -or $args[1] -ne 'push' -or '--skip-duplicate' -cnotin $args -or
+        $timeoutIndex -lt 0 -or [string] $args[$timeoutIndex + 1] -cne '900') {
         throw 'Unexpected publisher command.'
     }
     $pushes.Add($args[2])
+    $fileName = [IO.Path]::GetFileName($args[2])
+    if ($failuresByPackage.ContainsKey($fileName) -and $failuresByPackage[$fileName] -gt 0) {
+        $failuresByPackage[$fileName]--
+        $global:LASTEXITCODE = 1
+        return
+    }
     $global:LASTEXITCODE = 0
 }
 
@@ -82,10 +91,45 @@ try {
         & $releaseScript -Mode Record -Lane $lane -Directory $laneFolder -Commit $commit -Version $version
     }
 
+    $otherCommit = 'b' * 40
+    $tagObject = 'c' * 40
+    $versionCases = @(
+        @{ Tags = @(); Expected = $version }
+        @{ Tags = @("$commit`trefs/tags/$version"); Expected = $version }
+        @{ Tags = @("$otherCommit`trefs/tags/$version", "$tagObject`trefs/tags/$version.1", "$commit`trefs/tags/$version.1^{}"); Expected = "$version.1" }
+        @{ Tags = @("$otherCommit`trefs/tags/$version"); Expected = "$version.1" }
+        @{ Tags = @("$otherCommit`trefs/tags/$version.0"); Expected = "$version.1" }
+        @{ Tags = @("$otherCommit`trefs/tags/$version.125"); Expected = "$version.126" }
+        @{ Tags = @("$otherCommit`trefs/tags/${version}0", "$otherCommit`trefs/tags/$version-beta.1"); Expected = $version }
+    )
+    foreach ($case in $versionCases) {
+        $actual = & $releaseScript -Mode Version -Commit $commit -BaseVersion $version -ExistingTags $case.Tags
+        if ($actual -cne $case.Expected) {
+            throw "Expected selected version '$($case.Expected)', but got '$actual'."
+        }
+    }
+
     & $releaseScript -Mode Validate -Directory $cohort -Commit $commit -Version $version
-    & $releaseScript -Mode Publish -Directory $cohort -Commit $commit -Version $version
-    if ($pushes.Count -ne 27 -or @($pushes | Select-Object -Unique).Count -ne 27) {
-        throw 'The complete release did not pass exactly 27 distinct package paths to the publisher.'
+    $linuxPackageName = "TedToolkit.CppBindings.Occt.Linux.$version.nupkg"
+    $failuresByPackage[$linuxPackageName] = 1
+    & $releaseScript -Mode Publish -Directory $cohort -Commit $commit -Version $version -RetryDelaySeconds 0
+    if ($pushes.Count -ne 28 -or @($pushes | Select-Object -Unique).Count -ne 27) {
+        throw 'The complete release did not publish all 27 distinct packages with transient retry.'
+    }
+
+    $failuresByPackage[$linuxPackageName] = 3
+    try {
+        & $releaseScript -Mode Publish -Directory $cohort -Commit $commit -Version $version -RetryDelaySeconds 0 | Out-Null
+        throw 'Publication unexpectedly succeeded after exhausting retries.'
+    }
+    catch {
+        if ($_.Exception.Message -notlike '*failed with exit code 1*') {
+            throw
+        }
+    }
+    finally {
+        $failuresByPackage.Clear()
+        $global:LASTEXITCODE = 0
     }
 
     $env:GITHUB_REF = 'refs/heads/development'

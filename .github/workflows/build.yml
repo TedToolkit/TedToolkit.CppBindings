@@ -18,11 +18,13 @@ jobs:
           persist-credentials: false
       - name: Select a version stable across reruns
         id: version
-        shell: bash
+        shell: pwsh
         run: |
-          timestamp=$(git show -s --format=%ct "$GITHUB_SHA")
-          version=$(date -u -d "@$timestamp" '+%Y.%-m.%-d')
-          echo "version=$version.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = ./Build/ReleasePackages.ps1 -Mode Version -Commit $env:GITHUB_SHA
+          Write-Output "Selected release version: $version"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - name: Exercise the release gate
         shell: pwsh
         run: ./Build/VerifyReleasePackages.ps1
