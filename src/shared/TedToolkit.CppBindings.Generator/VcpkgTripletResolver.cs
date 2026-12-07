@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------
-// <copyright file="VcpkgDefaultTripletResolver.cs" company="TedToolkit">
+// <copyright file="VcpkgTripletResolver.cs" company="TedToolkit">
 // Copyright (c) TedToolkit. All rights reserved.
 // Licensed under the LGPL-3.0 license. See COPYING, COPYING.LESSER file in the project root for full license information.
 // </copyright>
@@ -7,72 +7,65 @@
 
 using System.Runtime.InteropServices;
 
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
-
-namespace TedToolkit.CppBindings.Occt.Generator.Services;
+namespace TedToolkit.CppBindings.Generator;
 
 /// <summary>
-/// Resolves default generation values from the current vcpkg installation.
+/// Selects the best installed vcpkg triplet for a native package on the current platform.
 /// </summary>
-internal sealed class VcpkgDefaultTripletResolver : IVcpkgDefaultTripletResolver
+public static class VcpkgTripletResolver
 {
-    private const string VCPKG_ROOT_ENVIRONMENT_VARIABLE_NAME = "VCPKG_ROOT";
+    private const string InstalledFolderName = "installed";
 
-    private const string INSTALLED_FOLDER_NAME = "installed";
-
-    private const string OCCT_FOLDER_NAME = "opencascade";
-
-    /// <inheritdoc/>
-    public string GetTriplet()
+    /// <summary>
+    /// Resolves the best installed triplet containing the specified package include subdirectory.
+    /// </summary>
+    /// <param name="packageIncludeDirectory">The package directory name under <c>include/</c>.</param>
+    /// <param name="vcpkgRoot">Optional vcpkg root; defaults to <c>VCPKG_ROOT</c>.</param>
+    /// <returns>The selected vcpkg triplet.</returns>
+    public static string GetTriplet(string packageIncludeDirectory, string? vcpkgRoot = null)
     {
-        var installedTriplets = GetInstalledOcctTriplets(GetRoot());
-        return SelectBestTriplet(installedTriplets, GetCurrentOsPlatform(), RuntimeInformation.ProcessArchitecture);
-    }
-
-    private static string GetRoot()
-    {
-#pragma warning disable RS1035
-        var vcpkgRoot = Environment.GetEnvironmentVariable(VCPKG_ROOT_ENVIRONMENT_VARIABLE_NAME);
-#pragma warning restore RS1035
-
-        if (string.IsNullOrEmpty(vcpkgRoot))
-        {
-            throw new InvalidOperationException(
-                $"{VCPKG_ROOT_ENVIRONMENT_VARIABLE_NAME} cannot be empty. Please check your environment variables.");
-        }
-
-        return vcpkgRoot;
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageIncludeDirectory);
+        var root = string.IsNullOrWhiteSpace(vcpkgRoot)
+            ? VcpkgHeaderInventory.ResolveRoot().FullName
+            : vcpkgRoot;
+        var installedTriplets = GetInstalledTriplets(root, packageIncludeDirectory);
+        return SelectBestTriplet(
+            installedTriplets,
+            GetCurrentOsPlatform(),
+            RuntimeInformation.ProcessArchitecture,
+            packageIncludeDirectory);
     }
 
     /// <summary>
-    /// Selects the best installed triplet for the current platform and architecture.
+    /// Selects the best installed triplet for the supplied platform and architecture.
     /// </summary>
-    /// <param name="installedTriplets">The installed triplets.</param>
-    /// <param name="osPlatform">The current operating system platform.</param>
-    /// <param name="architecture">The current process architecture.</param>
+    /// <param name="installedTriplets">The candidate installed triplets.</param>
+    /// <param name="osPlatform">The target operating system platform.</param>
+    /// <param name="architecture">The target process architecture.</param>
+    /// <param name="packageLabel">Optional package name included in error messages.</param>
     /// <returns>The selected triplet.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when no compatible triplet can be found.</exception>
-    internal static string SelectBestTriplet(
+    /// <exception cref="InvalidOperationException">No compatible triplet is installed.</exception>
+    public static string SelectBestTriplet(
         IEnumerable<string> installedTriplets,
         OSPlatform osPlatform,
-        Architecture architecture)
+        Architecture architecture,
+        string packageLabel = "package")
     {
+        ArgumentNullException.ThrowIfNull(installedTriplets);
         var candidates = installedTriplets
             .Where(static triplet => !string.IsNullOrWhiteSpace(triplet))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-
         if (candidates.Length == 0)
         {
-            throw new InvalidOperationException("Could not find an installed opencascade triplet.");
+            throw new InvalidOperationException($"Could not find an installed {packageLabel} triplet.");
         }
 
         foreach (var preferredTriplet in GetPreferredTriplets(osPlatform, architecture))
         {
             var exactMatch = candidates.FirstOrDefault(
                 installedTriplet => string.Equals(installedTriplet, preferredTriplet, StringComparison.OrdinalIgnoreCase));
-
             if (exactMatch is not null)
             {
                 return exactMatch;
@@ -83,15 +76,23 @@ internal sealed class VcpkgDefaultTripletResolver : IVcpkgDefaultTripletResolver
             .Where(triplet => IsCompatibleWithPlatform(triplet, osPlatform))
             .OrderByDescending(triplet => HasArchitecturePrefix(triplet, architecture))
             .ThenBy(IsNotStaticTriplet)
-            .ThenBy(triplet => triplet, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static triplet => triplet, StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault();
 
         return compatibleTriplet ?? candidates[0];
     }
 
-    private static IEnumerable<string> GetInstalledOcctTriplets(string vcpkgRoot)
+    /// <summary>
+    /// Enumerates installed triplets beneath <paramref name="vcpkgRoot"/> that contain <c>include/&lt;packageIncludeDirectory&gt;</c>.
+    /// </summary>
+    /// <param name="vcpkgRoot">The vcpkg root directory.</param>
+    /// <param name="packageIncludeDirectory">The package include directory name.</param>
+    /// <returns>The matching installed triplet names.</returns>
+    public static IEnumerable<string> GetInstalledTriplets(string vcpkgRoot, string packageIncludeDirectory)
     {
-        var installedFolder = Path.Combine(vcpkgRoot, INSTALLED_FOLDER_NAME);
+        ArgumentException.ThrowIfNullOrWhiteSpace(vcpkgRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageIncludeDirectory);
+        var installedFolder = Path.Combine(vcpkgRoot, InstalledFolderName);
         if (!Directory.Exists(installedFolder))
         {
             return [];
@@ -99,17 +100,14 @@ internal sealed class VcpkgDefaultTripletResolver : IVcpkgDefaultTripletResolver
 
         return Directory.EnumerateDirectories(installedFolder)
             .Select(Path.GetFileName)
-#pragma warning disable RCS1112
-            .Where(static folderName => !string.IsNullOrWhiteSpace(folderName))
-            .Where(folderName => Directory.Exists(Path.Combine(installedFolder, folderName!, "include", OCCT_FOLDER_NAME)))
-#pragma warning restore RCS1112
+            .Where(folderName => !string.IsNullOrWhiteSpace(folderName)
+                && Directory.Exists(Path.Combine(installedFolder, folderName, "include", packageIncludeDirectory)))
             .Select(static folderName => folderName!);
     }
 
     private static IEnumerable<string> GetPreferredTriplets(in OSPlatform osPlatform, Architecture architecture)
     {
         var architecturePrefix = GetArchitecturePrefix(architecture);
-
         if (osPlatform == OSPlatform.Windows)
         {
             return
@@ -161,12 +159,6 @@ internal sealed class VcpkgDefaultTripletResolver : IVcpkgDefaultTripletResolver
         throw new InvalidOperationException("Can't identify which system it is.");
     }
 
-    /// <summary>
-    /// Gets the preferred lowercase architecture token used by vcpkg triplets.
-    /// </summary>
-    /// <param name="architecture">The process architecture.</param>
-    /// <returns>The triplet architecture token.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when the architecture is unsupported.</exception>
     private static string GetArchitecturePrefix(Architecture architecture)
     {
         return architecture switch

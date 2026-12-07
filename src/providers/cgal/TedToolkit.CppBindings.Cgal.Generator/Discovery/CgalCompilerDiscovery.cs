@@ -8,8 +8,9 @@
 using System.Security.Cryptography;
 using System.Text;
 
-using ClangSharp;
 using ClangSharp.Interop;
+
+using TedToolkit.CppBindings.Generator.Clang;
 
 namespace TedToolkit.CppBindings.Cgal.Generator;
 
@@ -41,8 +42,6 @@ internal static class CgalCompilerDiscovery
             selectedHeaders.Order(StringComparer.Ordinal).Select(static header => $"#include <{header}>"))
             + Environment.NewLine
             + CgalSemanticCatalog.RenderCompilerProbe(profile);
-        using var unsaved = CXUnsavedFile.Create(RelayFileName, relay);
-        using var index = CXIndex.Create();
         string[] arguments =
         [
             "-std=c++20",
@@ -53,17 +52,15 @@ internal static class CgalCompilerDiscovery
             "-I" + includeRoot,
             .. commandLineArgs,
         ];
-        var translationUnit = CXTranslationUnit.Parse(
-            index,
+        using var parsed = ClangTranslationUnitParser.Parse(
             RelayFileName,
+            relay,
             arguments,
-            [unsaved,],
-            CXTranslationUnit_Flags.CXTranslationUnit_SkipFunctionBodies);
-        using var unit = TranslationUnit.GetOrCreate(translationUnit);
-        ThrowForDiagnostics(ref translationUnit);
+            CXTranslationUnit_Flags.CXTranslationUnit_SkipFunctionBodies,
+            "Clang could not parse the finite CGAL profile.");
 
         var declarations = new Dictionary<string, CgalCompilerDeclaration>(StringComparer.Ordinal);
-        Visit(unit.TranslationUnitDecl.Handle, includeRoot, reachableHeaders, declarations);
+        Visit(parsed.Unit.TranslationUnitDecl.Handle, includeRoot, reachableHeaders, declarations);
         return Array.AsReadOnly(declarations.Values
             .OrderBy(static item => item.Header, StringComparer.Ordinal)
             .ThenBy(static item => item.Signature, StringComparer.Ordinal)
@@ -259,28 +256,5 @@ internal static class CgalCompilerDiscovery
 
         header = relative;
         return true;
-    }
-
-    private static void ThrowForDiagnostics(ref CXTranslationUnit translationUnit)
-    {
-        var errors = new List<string>();
-        for (uint index = 0; index < translationUnit.NumDiagnostics; index++)
-        {
-            using var diagnostic = translationUnit.GetDiagnostic(index);
-            if (diagnostic.Severity is CXDiagnosticSeverity.CXDiagnostic_Error
-                or CXDiagnosticSeverity.CXDiagnostic_Fatal)
-            {
-                errors.Add(diagnostic.Format(CXDiagnostic.DefaultDisplayOptions).ToString());
-            }
-        }
-
-        if (errors.Count == 0)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            "Clang could not parse the finite CGAL profile." + Environment.NewLine
-            + string.Join(Environment.NewLine, errors));
     }
 }

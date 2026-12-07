@@ -17,12 +17,12 @@ internal static class CgalSemanticProfile
     /// <summary>
     /// The managed source-stem emitter identity.
     /// </summary>
-    internal const string ManagedSourceStem = "managed-source-stem";
+    internal const string ManagedSourceStem = BindingSemanticProfiles.ManagedSourceStem;
 
     /// <summary>
     /// The native source-stem emitter identity.
     /// </summary>
-    internal const string NativeSourceStem = "native-source-stem";
+    internal const string NativeSourceStem = BindingSemanticProfiles.NativeSourceStem;
 
     /// <summary>
     /// Creates the configured provider-neutral semantic engine.
@@ -30,11 +30,13 @@ internal static class CgalSemanticProfile
     /// <returns>The configured engine.</returns>
     internal static BindingSemanticEngine Create()
     {
-        return new(
-            [new TypeRule(),],
-            new LayoutPolicy(),
-            new TemplatePolicy(),
-            [new SourceStemEmitter(ManagedSourceStem), new SourceStemEmitter(NativeSourceStem),]);
+        return BindingSemanticProfiles.Create(
+            layoutAdmission: static layout => layout.Alignment is 1 or 2 or 4 or 8
+                ? BindingAdmission.Admitted
+                : BindingAdmission.Reject($"Unsupported managed storage alignment {layout.Alignment}."),
+            templateAdmission: static template => template.IsClosed
+                ? BindingAdmission.Admitted
+                : BindingAdmission.Reject("The CGAL profile admits only explicit closed template instances."));
     }
 
     /// <summary>
@@ -72,52 +74,5 @@ internal static class CgalSemanticProfile
     private static BindingNativeExceptionProjection Failure(string type, int code)
     {
         return new(type, code, $"\"{type}\"", "exception.what()", "CgalFailureStack(exception).c_str()");
-    }
-
-    private sealed class TypeRule : IBindingTypeRule
-    {
-        public bool TryResolve(CppTypeDescriptor type, out BindingTypeProjection? projection)
-        {
-            projection = new(type.NativeName, type.NativeName);
-            return true;
-        }
-    }
-
-    private sealed class LayoutPolicy : IBindingLayoutPolicy
-    {
-        public BindingAdmission Admit(BindingLayoutDescriptor layout)
-        {
-            return layout.Alignment is 1 or 2 or 4 or 8
-                ? BindingAdmission.Admitted
-                : BindingAdmission.Reject($"Unsupported managed storage alignment {layout.Alignment}.");
-        }
-    }
-
-    private sealed class TemplatePolicy : IBindingTemplatePolicy
-    {
-        public BindingAdmission Admit(BindingTemplateDescriptor template)
-        {
-            return template.IsClosed
-                ? BindingAdmission.Admitted
-                : BindingAdmission.Reject("The CGAL profile admits only explicit closed template instances.");
-        }
-    }
-
-    private sealed class SourceStemEmitter(string name) : IBindingEmitterPrimitive
-    {
-        /// <inheritdoc />
-        public string Name
-        {
-            get
-            {
-                return name;
-            }
-        }
-
-        /// <inheritdoc />
-        public string Emit(string value)
-        {
-            return value.Replace("::", "_", StringComparison.Ordinal);
-        }
     }
 }

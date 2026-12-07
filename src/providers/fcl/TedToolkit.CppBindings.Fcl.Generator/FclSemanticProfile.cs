@@ -12,17 +12,14 @@ namespace TedToolkit.CppBindings.Fcl.Generator;
 /// <summary>Supplies the finite FCL policies consumed by Shared.</summary>
 internal static class FclSemanticProfile
 {
-    internal const string ManagedSourceStem = "managed-source-stem";
+    internal const string ManagedSourceStem = BindingSemanticProfiles.ManagedSourceStem;
 
-    internal const string NativeSourceStem = "native-source-stem";
+    internal const string NativeSourceStem = BindingSemanticProfiles.NativeSourceStem;
 
     internal static BindingSemanticEngine Create()
     {
-        return new(
-            [new TypeRule(),],
-            new LayoutPolicy(),
-            new TemplatePolicy(),
-            [new SourceStemEmitter(ManagedSourceStem), new SourceStemEmitter(NativeSourceStem),]);
+        return BindingSemanticProfiles.CreateFinite(
+            closedTemplateRejectionReason: "The FCL profile admits only closed templates.");
     }
 
     internal static BindingEmissionProfile CreateEmissionProfile()
@@ -36,48 +33,5 @@ internal static class FclSemanticProfile
             NativeErrorPreamble = "",
             NativeErrorSetter = "SetError",
         };
-    }
-
-    private sealed class TypeRule : IBindingTypeRule
-    {
-        public bool TryResolve(CppTypeDescriptor type, out BindingTypeProjection? projection)
-        {
-            projection = new(type.NativeName, type.NativeName);
-            return true;
-        }
-    }
-
-    private sealed class LayoutPolicy : IBindingLayoutPolicy
-    {
-        public BindingAdmission Admit(BindingLayoutDescriptor layout)
-        {
-            return BindingAdmission.Admitted;
-        }
-    }
-
-    private sealed class TemplatePolicy : IBindingTemplatePolicy
-    {
-        public BindingAdmission Admit(BindingTemplateDescriptor template)
-        {
-            return template.IsClosed
-                ? BindingAdmission.Admitted
-                : BindingAdmission.Reject("The FCL profile admits only closed templates.");
-        }
-    }
-
-    private sealed class SourceStemEmitter(string name) : IBindingEmitterPrimitive
-    {
-        public string Name
-        {
-            get
-            {
-                return name;
-            }
-        }
-
-        public string Emit(string value)
-        {
-            return value.Replace("::", "_", StringComparison.Ordinal);
-        }
     }
 }

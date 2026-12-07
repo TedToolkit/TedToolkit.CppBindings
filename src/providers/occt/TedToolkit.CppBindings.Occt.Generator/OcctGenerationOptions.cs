@@ -8,7 +8,6 @@
 using ClangSharp;
 
 using TedToolkit.CppBindings.Generator;
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
 
 namespace TedToolkit.CppBindings.Occt.Generator;
 
@@ -59,11 +58,17 @@ public sealed record OcctGenerationOptions : GenerationOptions
     /// <summary>
     /// Gets the configured triplet, falling back to the installed default.
     /// </summary>
-    /// <param name="defaultsResolver">The installed-triplet resolver.</param>
+    /// <param name="resolveDefaultTriplet">Optional installed-triplet resolver; defaults to installed opencascade triplets.</param>
     /// <returns>The active triplet.</returns>
-    internal string GetTriplet(IVcpkgDefaultTripletResolver defaultsResolver)
+    internal string GetTriplet(Func<string>? resolveDefaultTriplet = null)
     {
-        ArgumentNullException.ThrowIfNull(defaultsResolver);
-        return string.IsNullOrWhiteSpace(Triplet) ? defaultsResolver.GetTriplet() : Triplet;
+        return string.IsNullOrWhiteSpace(Triplet)
+            ? (resolveDefaultTriplet ?? ResolveDefaultOcctTriplet)()
+            : Triplet;
+    }
+
+    private static string ResolveDefaultOcctTriplet()
+    {
+        return VcpkgTripletResolver.GetTriplet("opencascade");
     }
 }

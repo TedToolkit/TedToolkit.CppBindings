@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------
-// <copyright file="Resolver.cs" company="TedToolkit">
+// <copyright file="ClangTypeResolver.cs" company="TedToolkit">
 // Copyright (c) TedToolkit. All rights reserved.
 // Licensed under the LGPL-3.0 license. See COPYING, COPYING.LESSER file in the project root for full license information.
 // </copyright>
@@ -10,19 +10,24 @@ using System.Diagnostics.CodeAnalysis;
 using ClangSharp;
 
 using TedToolkit.CppBindings.Generator.Semantics;
-using TedToolkit.CppBindings.Occt.Generator.Models.Types;
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
 
-namespace TedToolkit.CppBindings.Occt.Generator.Services;
+namespace TedToolkit.CppBindings.Generator.Clang;
 
 /// <summary>
-/// Resolves clang types into projection models by applying ordered rules.
+/// Resolves Clang types into projection models by applying ordered <see cref="IClangTypeRule"/> rules.
 /// </summary>
 /// <param name="typeRules">The ordered projection rules.</param>
-internal sealed class Resolver(IEnumerable<ITypeRule> typeRules) : IResolver
+public sealed class ClangTypeResolver(IEnumerable<IClangTypeRule> typeRules)
 {
-    /// <inheritdoc/>
-    public TypeResolveResult Resolve(ClangSharp.Type type)
+    private readonly IClangTypeRule[] _typeRules = typeRules?.ToArray()
+        ?? throw new ArgumentNullException(nameof(typeRules));
+
+    /// <summary>
+    /// Resolves a Clang type into its native and managed type model.
+    /// </summary>
+    /// <param name="type">The Clang type to resolve.</param>
+    /// <returns>The resolved type model and any associated record or enum declaration.</returns>
+    public ClangTypeResolveResult Resolve(ClangSharp.Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
         var originalType = type;
@@ -45,7 +50,7 @@ internal sealed class Resolver(IEnumerable<ITypeRule> typeRules) : IResolver
             }, terminalType, transport);
         }
 
-        foreach (var typeRule in typeRules)
+        foreach (var typeRule in _typeRules)
         {
             if (typeRule.TryResolve(type, out var result))
             {
@@ -139,8 +144,8 @@ internal sealed class Resolver(IEnumerable<ITypeRule> typeRules) : IResolver
         }
     }
 
-    private static TypeResolveResult Complete(
-        TypeResolveResult result,
+    private static ClangTypeResolveResult Complete(
+        ClangTypeResolveResult result,
         ClangSharp.Type terminalType,
         TypeTransportModel transport)
     {

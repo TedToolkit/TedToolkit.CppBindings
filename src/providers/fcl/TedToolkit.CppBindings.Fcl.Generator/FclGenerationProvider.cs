@@ -6,7 +6,6 @@
 // -----------------------------------------------------------------------
 
 using System.Collections.ObjectModel;
-using System.Text.Json;
 
 using TedToolkit.CppBindings.Generator;
 using TedToolkit.CppBindings.Generator.Semantics;
@@ -30,7 +29,7 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
 
     /// <summary>Initializes a provider using the process <c>VCPKG_ROOT</c>.</summary>
     public FclGenerationProvider()
-        : this(ResolveVcpkgRoot())
+        : this(VcpkgHeaderInventory.ResolveRoot())
     {
     }
 
@@ -176,19 +175,6 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
 
     private static BindingSourceDefinition JsonSource(string path, object value)
     {
-        var text = JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        return new(path, (writer, token) => writer.WriteAsync(text.AsMemory(), token));
-    }
-
-    private static DirectoryPath ResolveVcpkgRoot()
-    {
-        var path = Environment.GetEnvironmentVariable("VCPKG_ROOT");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            throw new InvalidOperationException(
-                "VCPKG_ROOT is required when a vcpkg root is not supplied explicitly.");
-        }
-
-        return new DirectoryPath(path).GetFullPath();
+        return BindingSourceDefinition.FromJson(path, value);
     }
 }

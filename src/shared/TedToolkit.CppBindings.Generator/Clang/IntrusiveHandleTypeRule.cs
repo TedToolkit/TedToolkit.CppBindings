@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------
-// <copyright file="HandleTypeRule.cs" company="TedToolkit">
+// <copyright file="IntrusiveHandleTypeRule.cs" company="TedToolkit">
 // Copyright (c) TedToolkit. All rights reserved.
 // Licensed under the LGPL-3.0 license. See COPYING, COPYING.LESSER file in the project root for full license information.
 // </copyright>
@@ -8,21 +8,29 @@
 using ClangSharp;
 using ClangSharp.Interop;
 
-using TedToolkit.CppBindings.Generator.Semantics;
-using TedToolkit.CppBindings.Occt.Generator.Models.Types;
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
-using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
-namespace TedToolkit.CppBindings.Occt.Generator.Services.Rules;
+namespace TedToolkit.CppBindings.Generator.Clang;
 
 /// <summary>
-/// Projects an OCCT intrusive smart-pointer value to the shared non-owning managed layout.
+/// Projects native intrusive smart-pointer specializations matching configured template prefixes
+/// to their managed non-owning borrowed-handle layout.
 /// </summary>
-internal sealed class HandleTypeRule : ITypeRule
+/// <param name="handleTemplatePrefixes">The C++ template spelling prefixes (e.g. <c>ns::handle&lt;</c>).</param>
+/// <param name="managedBorrowedHandleType">The fully qualified generic managed borrowed handle type name.</param>
+public sealed class IntrusiveHandleTypeRule(
+    IReadOnlyList<string> handleTemplatePrefixes,
+    string managedBorrowedHandleType) : IClangTypeRule
 {
+    private readonly string[] _prefixes = handleTemplatePrefixes?.ToArray()
+        ?? throw new ArgumentNullException(nameof(handleTemplatePrefixes));
+
+    private readonly string _managedBorrowedHandleType = string.IsNullOrWhiteSpace(managedBorrowedHandleType)
+        ? throw new ArgumentException("Managed borrowed handle type is required.", nameof(managedBorrowedHandleType))
+        : managedBorrowedHandleType;
+
     /// <inheritdoc/>
-    public bool TryResolve(ClangSharp.Type type, out TypeResolveResult result)
+    public bool TryResolve(ClangSharp.Type type, out ClangTypeResolveResult result)
     {
         ArgumentNullException.ThrowIfNull(type);
         var terminal = GetTerminalType(type);
@@ -36,7 +44,7 @@ internal sealed class HandleTypeRule : ITypeRule
         }
 
         var elementName = elementType.AsString.ToGeneratedTypeName();
-        var managedType = new DataType($"global::TedToolkit.CppBindings.Occt.handle<{elementName}>");
+        var managedType = new DataType($"{_managedBorrowedHandleType}<{elementName}>");
         result = new()
         {
             Decl = specialization,
@@ -64,10 +72,18 @@ internal sealed class HandleTypeRule : ITypeRule
         return current;
     }
 
-    private static bool IsHandleSpecialization(ClassTemplateSpecializationDecl record)
+    private bool IsHandleSpecialization(ClassTemplateSpecializationDecl record)
     {
-        return record.TypeForDecl.AsString.StartsWith("opencascade::handle<", StringComparison.Ordinal)
-               || record.TypeForDecl.AsString.StartsWith("occ::handle<", StringComparison.Ordinal);
+        var spelling = record.TypeForDecl.AsString;
+        foreach (var prefix in _prefixes)
+        {
+            if (spelling.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryGetElementType(

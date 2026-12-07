@@ -10,15 +10,13 @@ using System.Reflection;
 using ClangSharp;
 using ClangSharp.Interop;
 
-using TedToolkit.CppBindings.Occt.Generator.Services;
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
-using TedToolkit.CppBindings.Occt.Generator.Services.Rules;
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.RoslynHelper;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Services.TypeResolverTests;
 
 /// <summary>
-/// Verifies the default branches of <see cref="Resolver"/>.
+/// Verifies the default branches of <see cref="ClangTypeResolver"/>.
 /// </summary>
 internal sealed class DefaultTypeRuleTest
 {
@@ -53,7 +51,7 @@ internal sealed class DefaultTypeRuleTest
             .Single()
             .Type;
 
-        var resolver = new Resolver([]);
+        var resolver = new ClangTypeResolver([]);
 
         var resolved = resolver.Resolve(fieldType);
 
@@ -89,7 +87,7 @@ internal sealed class DefaultTypeRuleTest
             .Single(static r => r.Name == "Geom_Surface")
             .TypeForDecl;
 
-        var resolver = new Resolver([]);
+        var resolver = new ClangTypeResolver([]);
 
         var resolved = resolver.Resolve(recordType);
 

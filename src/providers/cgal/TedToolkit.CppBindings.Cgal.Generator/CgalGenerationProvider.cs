@@ -5,8 +5,6 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using System.Text.Json;
-
 using TedToolkit.CppBindings.Generator;
 using TedToolkit.CppBindings.Generator.Semantics;
 
@@ -138,13 +136,12 @@ public sealed class CgalGenerationProvider : SemanticGenerationProvider
 
     private static BindingSourceDefinition JsonSource(string path, object value)
     {
-        var text = JsonSerializer.Serialize(value, CgalProfileResources.JsonOptions) + "\n";
-        return TextSource(path, text);
+        return BindingSourceDefinition.FromJson(path, value, CgalProfileResources.JsonOptions);
     }
 
     private static BindingSourceDefinition TextSource(string path, string text)
     {
-        return new(path, (writer, token) => writer.WriteAsync(text.AsMemory(), token));
+        return BindingSourceDefinition.FromText(path, text);
     }
 
     private static CgalProfileManifest SelectPlatformProfile(CgalProfileManifest profile, string runtimeIdentifier)

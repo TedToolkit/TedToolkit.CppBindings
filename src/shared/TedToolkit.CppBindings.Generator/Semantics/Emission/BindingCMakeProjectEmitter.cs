@@ -53,6 +53,25 @@ public static class BindingCMakeProjectEmitter
         return Render(definition, sourceFiles, executable: true);
     }
 
+    /// <summary>
+    /// Bracket-quotes an arbitrary value or filesystem path for safe emission in a CMake command argument.
+    /// </summary>
+    /// <param name="value">The raw argument value.</param>
+    /// <param name="normalizePathSeparators">Whether to convert backslashes to forward slashes first.</param>
+    /// <returns>The bracket-quoted CMake literal.</returns>
+    public static string QuoteArgument(string value, bool normalizePathSeparators = true)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var normalized = normalizePathSeparators ? value.Replace('\\', '/') : value;
+        var delimiter = "=";
+        while (normalized.Contains($"]{delimiter}]", StringComparison.Ordinal))
+        {
+            delimiter += "=";
+        }
+
+        return $"[{delimiter}[{normalized}]{delimiter}]";
+    }
+
     private static string Render(
         BindingCMakeProjectDefinition definition,
         IReadOnlyList<string> sourceFiles,

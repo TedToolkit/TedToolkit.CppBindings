@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 using ClangSharp;
 using ClangSharp.Interop;
 
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 

@@ -50,7 +50,11 @@ internal static partial class CgalProfileDiscovery
                 "The installed CGAL public-header inventory does not match the vcpkg package list.");
         }
 
-        var reachable = CloseHeaderIncludes(includeRoot.FullName, profile.SelectedHeaders);
+        var reachable = VcpkgHeaderInventory.CloseIncludes(
+            includeRoot.FullName,
+            cgalRoot.FullName,
+            cgalRoot.Name,
+            profile.SelectedHeaders.ToHashSet(StringComparer.Ordinal));
         var declarationCatalog = profile.Declarations.ToDictionary(static item => item.Id, StringComparer.Ordinal);
         foreach (var declaration in profile.Declarations)
         {
@@ -166,37 +170,6 @@ internal static partial class CgalProfileDiscovery
         }
     }
 
-    private static HashSet<string> CloseHeaderIncludes(string includeRoot, IReadOnlyList<string> roots)
-    {
-        var closure = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Queue<string>(roots.Order(StringComparer.Ordinal));
-        while (pending.TryDequeue(out var header))
-        {
-            var normalized = header.Replace('\\', '/');
-            if (!closure.Add(normalized))
-            {
-                continue;
-            }
-
-            var path = Path.Combine(includeRoot, normalized.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(path))
-            {
-                throw new InvalidOperationException($"Profile header '{normalized}' is absent from the installed package.");
-            }
-
-            foreach (Match match in CgalInclude().Matches(File.ReadAllText(path)))
-            {
-                var dependency = match.Groups["path"].Value.Replace('\\', '/');
-                if (File.Exists(Path.Combine(includeRoot, dependency.Replace('/', Path.DirectorySeparatorChar))))
-                {
-                    pending.Enqueue(dependency);
-                }
-            }
-        }
-
-        return closure;
-    }
-
     private static CgalDeclarationDisposition Classify(
         CgalProfileDeclaration declaration,
         string includeRoot,
@@ -239,57 +212,18 @@ internal static partial class CgalProfileDiscovery
 
     private static CgalResolvedToolchain ResolveToolchain(in DirectoryPath installationRoot, string triplet)
     {
-        var statusPath = installationRoot / "vcpkg" / new FileName("status");
-        var status = statusPath.ReadAllText();
-        var cgal = ReadPackage(status, "cgal", triplet);
-        var gmp = ReadPackage(status, "gmp", triplet);
-        var mpfr = ReadPackage(status, "mpfr", triplet);
+        var cgal = VcpkgHeaderInventory.ReadPackageStatus(installationRoot, triplet, "cgal");
+        var gmp = VcpkgHeaderInventory.ReadPackageStatus(installationRoot, triplet, "gmp");
+        var mpfr = VcpkgHeaderInventory.ReadPackageStatus(installationRoot, triplet, "mpfr");
         return new(
-            cgal.Version,
+            cgal.FullVersion,
             cgal.Abi,
-            gmp.Version,
+            gmp.FullVersion,
             gmp.Abi,
-            mpfr.Version,
+            mpfr.FullVersion,
             mpfr.Abi,
             ReadCMakeVersion(),
             triplet is "x64-linux" or "arm64-osx" ? "" : ReadMsvcToolsetVersion());
-    }
-
-    private static (string Version, string Abi) ReadPackage(string status, string package, string triplet)
-    {
-        var match = Regex.Match(
-            status,
-            $"(?ms)^Package: {Regex.Escape(package)}\\r?\\n(?<body>.*?)(?=\\r?\\n\\r?\\n|\\z)",
-            RegexOptions.CultureInvariant);
-        if (!match.Success || !match.Groups["body"].Value.Contains($"Architecture: {triplet}", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException($"Installed vcpkg package '{package}:{triplet}' was not found.");
-        }
-
-        var body = match.Groups["body"].Value;
-        var version = ReadStatusValue(body, "Version");
-        var portVersion = TryReadStatusValue(body, "Port-Version");
-        if (!string.IsNullOrEmpty(portVersion))
-        {
-            version += "#" + portVersion;
-        }
-
-        return (version, ReadStatusValue(body, "Abi"));
-    }
-
-    private static string ReadStatusValue(string block, string name)
-    {
-        return TryReadStatusValue(block, name)
-            ?? throw new InvalidOperationException($"vcpkg status field '{name}' was absent.");
-    }
-
-    private static string? TryReadStatusValue(string block, string name)
-    {
-        var match = Regex.Match(
-            block,
-            $"(?m)^{Regex.Escape(name)}: (?<value>[^\\r\\n]+)$",
-            RegexOptions.CultureInvariant);
-        return match.Success ? match.Groups["value"].Value : null;
     }
 
     private static string ReadCMakeVersion()
@@ -357,7 +291,4 @@ internal static partial class CgalProfileDiscovery
         @"[\\/]VC[\\/]Tools[\\/]MSVC[\\/](?<version>[^\\/]+)[\\/]bin[\\/]Hostx64[\\/]x64[\\/]cl\.exe$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MsvcToolsetPathRegex();
-
-    [GeneratedRegex("(?m)^\\s*#\\s*include\\s*[<\\\"](?<path>CGAL/[^>\\\"]+)[>\\\"]", RegexOptions.CultureInvariant)]
-    private static partial Regex CgalInclude();
 }

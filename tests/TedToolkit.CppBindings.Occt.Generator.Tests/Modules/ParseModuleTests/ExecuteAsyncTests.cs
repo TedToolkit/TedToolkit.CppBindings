@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 using ModularPipelines.Context;
 using ModularPipelines.Logging;
 
-using TedToolkit.CppBindings.Generator.Semantics;
+using TedToolkit.CppBindings.Generator;
 using TedToolkit.CppBindings.Occt.Generator.Services;
 using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
 
@@ -124,8 +124,7 @@ internal sealed class ExecuteAsyncTests
         {
             var declarations = new OcctDeclarationOptions[] { new(Target), };
             var environment = new VcpkgEnvironment();
-            var tripletResolver = new VcpkgDefaultTripletResolver();
-            var triplet = tripletResolver.GetTriplet();
+            var triplet = VcpkgTripletResolver.GetTriplet("opencascade");
             var relay = await environment.GetIncludingHeaderContentAsync(
                     triplet,
                     declarations,
@@ -138,8 +137,13 @@ internal sealed class ExecuteAsyncTests
                 CppFolder = Directory.CreateDirectory(Path.Combine(outputRoot.FullName, "cpp")),
                 Triplet = triplet,
             });
-            var recordManager = new CapturingRecordModelManager();
-            var module = new OcctParseModule(recordManager, options, tripletResolver, environment);
+            var addedRecordNames = new List<string>();
+            var module = new OcctParseModule(
+                record => addedRecordNames.Add(record.Name),
+                static _ => { },
+                options,
+                environment,
+                () => triplet);
             using var logger = new CapturingLogger();
             var context = IModuleContext.Mock(MockBehavior.Strict);
             context.Logger.Getter.Returns(logger);
@@ -149,7 +153,7 @@ internal sealed class ExecuteAsyncTests
             await Assert.That(relay).Contains("#include <Geom2d_BSplineCurve.hxx>");
             await Assert.That(relay).DoesNotContain("BRepGProp_Face.hxx");
             await Assert.That(result).IsTrue();
-            await Assert.That(recordManager.AddedRecordNames).IsEquivalentTo([Target,]);
+            await Assert.That(addedRecordNames).IsEquivalentTo([Target,]);
             await Assert.That(logger.Messages
                 .Where(static message =>
                     message.Contains("BRepGProp_Face", StringComparison.Ordinal)
@@ -240,7 +244,12 @@ internal sealed class ExecuteAsyncTests
             });
             var environment = new FixtureVcpkgEnvironment(root, includeRoot, occtIncludeRoot);
             var recordManager = new CapturingRecordModelManager();
-            var module = new OcctParseModule(recordManager, options, new FixtureTripletResolver(), environment);
+            var module = new OcctParseModule(
+                recordManager.Add,
+                static _ => { },
+                options,
+                environment,
+                static () => "x64-windows");
             var logger = new CapturingLogger();
             var context = IModuleContext.Mock(MockBehavior.Strict);
             context.Logger.Getter.Returns(logger);
@@ -289,32 +298,13 @@ internal sealed class ExecuteAsyncTests
         }
     }
 
-    private sealed class FixtureTripletResolver : IVcpkgDefaultTripletResolver
-    {
-        public string GetTriplet()
-        {
-            return "x64-windows";
-        }
-    }
-
-    private sealed class CapturingRecordModelManager : IRecordModelManager
+    private sealed class CapturingRecordModelManager
     {
         public List<string> AddedRecordNames { get; } = [];
 
-        public IReadOnlyList<EnumModel> EnumModels { get; } = [];
-
-        public IEnumerable<RecordModel> RecordModels { get; } = [];
-
-        public IEnumerable<RecordModel> NativePreparationRecords { get; } = [];
-
-        public RecordModel Add(CXXRecordDecl record)
+        public void Add(CXXRecordDecl record)
         {
             AddedRecordNames.Add(record.Name);
-            return null!;
-        }
-
-        public void Add(EnumDecl declaration)
-        {
         }
     }
 

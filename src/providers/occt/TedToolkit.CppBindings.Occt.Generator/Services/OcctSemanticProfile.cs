@@ -5,6 +5,7 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.CppBindings.Generator.Semantics;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Services;
@@ -17,12 +18,12 @@ internal static class OcctSemanticProfile
     /// <summary>
     /// Gets the emitter key used for managed source file stems.
     /// </summary>
-    internal const string ManagedSourceStem = "managed-source-stem";
+    internal const string ManagedSourceStem = BindingSemanticProfiles.ManagedSourceStem;
 
     /// <summary>
     /// Gets the emitter key used for native source file stems.
     /// </summary>
-    internal const string NativeSourceStem = "native-source-stem";
+    internal const string NativeSourceStem = BindingSemanticProfiles.NativeSourceStem;
 
     /// <summary>
     /// Creates the complete OCCT semantic policy set.
@@ -30,14 +31,12 @@ internal static class OcctSemanticProfile
     /// <returns>The configured shared engine.</returns>
     internal static BindingSemanticEngine Create()
     {
-        return new(
-            [new TypeRule(),],
-            new LayoutPolicy(),
-            new TemplatePolicy(),
-            [
-                new SourceStemEmitter(ManagedSourceStem, normalizeTypeName: false, maxLength: null),
-                new SourceStemEmitter(NativeSourceStem, normalizeTypeName: true, maxLength: 80),
-            ]);
+        return BindingSemanticProfiles.Create(
+            typeProjection: static type => new(type.NativeName, type.NativeName.ToGeneratedTypeName()),
+            layoutAdmission: BindingSemanticProfiles.AdmitManagedAlignment,
+            templateAdmission: BindingSemanticProfiles.AdmitStableTemplateArguments,
+            managedStem: static value => value.ToGeneratedFileStem(),
+            nativeStem: static value => value.ToGeneratedTypeName().ToGeneratedFileStem(80));
     }
 
     /// <summary>
@@ -48,7 +47,9 @@ internal static class OcctSemanticProfile
     /// <param name="runtimeIdentifier">The native target runtime.</param>
     /// <returns>The immutable emission profile.</returns>
     internal static BindingEmissionProfile CreateEmissionProfile(
-        string cSharpNamespace, bool isInternal, string runtimeIdentifier = "win-x64")
+        string cSharpNamespace,
+        bool isInternal,
+        string runtimeIdentifier = "win-x64")
     {
         // OCCT 8.0.1 names this class before declaring it in OpenGl_ShaderProgram.hxx.
         var shaderForwardDeclaration = runtimeIdentifier is "linux-x64" or "osx-arm64"
@@ -73,62 +74,5 @@ internal static class OcctSemanticProfile
                 new("Standard_Failure", 9, "\"Standard_Failure\"", "exception.what()"),
             ],
         };
-    }
-
-    private sealed class TypeRule : IBindingTypeRule
-    {
-        /// <inheritdoc />
-        public bool TryResolve(CppTypeDescriptor type, out BindingTypeProjection? projection)
-        {
-            projection = new(type.NativeName, type.NativeName.ToGeneratedTypeName());
-            return true;
-        }
-    }
-
-    private sealed class LayoutPolicy : IBindingLayoutPolicy
-    {
-        /// <inheritdoc />
-        public BindingAdmission Admit(BindingLayoutDescriptor layout)
-        {
-            return layout.Alignment is 1 or 2 or 4 or 8
-                ? BindingAdmission.Admitted
-                : BindingAdmission.Reject(
-                    $"Native alignment {layout.Alignment} is not supported by managed storage.");
-        }
-    }
-
-    private sealed class TemplatePolicy : IBindingTemplatePolicy
-    {
-        /// <inheritdoc />
-        public BindingAdmission Admit(BindingTemplateDescriptor template)
-        {
-            return template.Arguments.Any(string.IsNullOrWhiteSpace)
-                ? BindingAdmission.Reject("Template arguments must have stable native spellings.")
-                : BindingAdmission.Admitted;
-        }
-    }
-
-    private sealed class SourceStemEmitter(
-        string name,
-        bool normalizeTypeName,
-        int? maxLength) : IBindingEmitterPrimitive
-    {
-        /// <inheritdoc />
-        public string Name
-        {
-            get
-            {
-                return name;
-            }
-        }
-
-        /// <inheritdoc />
-        public string Emit(string value)
-        {
-            var generatedName = normalizeTypeName ? value.ToGeneratedTypeName() : value;
-            return maxLength is { } length
-                ? generatedName.ToGeneratedFileStem(length)
-                : generatedName.ToGeneratedFileStem();
-        }
     }
 }

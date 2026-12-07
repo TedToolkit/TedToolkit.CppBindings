@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------
-// <copyright file="Helpers.cs" company="TedToolkit">
+// <copyright file="ClangTypeExtensions.cs" company="TedToolkit">
 // Copyright (c) TedToolkit. All rights reserved.
 // Licensed under the LGPL-3.0 license. See COPYING, COPYING.LESSER file in the project root for full license information.
 // </copyright>
@@ -13,18 +13,16 @@ using System.Text;
 using ClangSharp;
 using ClangSharp.Interop;
 
-using Cysharp.Text;
-
 using TedToolkit.CppBindings.Generator.Semantics;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
-namespace TedToolkit.CppBindings.Occt.Generator;
+namespace TedToolkit.CppBindings.Generator.Clang;
 
 /// <summary>
-/// Provides shared type- and comment-projection helpers for the generator pipeline.
+/// Provides shared Clang type, identifier, file-stem, and documentation-comment projection helpers.
 /// </summary>
-internal static class Helpers
+public static class ClangTypeExtensions
 {
     private const int MaximumGeneratedFileStemLength = 120;
 
@@ -81,16 +79,6 @@ internal static class Helpers
         }
 
         return type;
-    }
-
-    private static ClangSharp.Type? DePointer(this ClangSharp.Type? type)
-    {
-        return type is PointerType or LValueReferenceType or RValueReferenceType ? type.PointeeType : null;
-    }
-
-    private static ClangSharp.Type? DeConst(this ClangSharp.Type? type)
-    {
-        return type?.IsLocalConstQualified is true ? type.Desugar : null;
     }
 
     /// <summary>
@@ -185,7 +173,7 @@ internal static class Helpers
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        using var builder = ZString.CreateStringBuilder();
+        var builder = new StringBuilder(name.Length);
         var last = false;
         foreach (var c in name)
         {
@@ -205,14 +193,14 @@ internal static class Helpers
 
         if (last)
         {
-            builder.Remove(builder.Length - 1, 1);
+            _ = builder.Remove(builder.Length - 1, 1);
         }
 
         return builder.ToString();
 
         void Append(char c)
         {
-            builder.Append(c);
+            _ = builder.Append(c);
             last = false;
         }
 
@@ -223,7 +211,7 @@ internal static class Helpers
                 return;
             }
 
-            builder.Append('_');
+            _ = builder.Append('_');
             last = true;
         }
     }
@@ -265,7 +253,7 @@ internal static class Helpers
     /// </summary>
     /// <param name="cursor">The cursor to inspect.</param>
     /// <returns>The extracted comment projection.</returns>
-    internal static CommentProjection ToCommentProjection(this Cursor cursor)
+    public static CommentProjection ToCommentProjection(this Cursor cursor)
     {
         ArgumentNullException.ThrowIfNull(cursor);
 
@@ -277,7 +265,7 @@ internal static class Helpers
     /// </summary>
     /// <param name="cursor">The cursor handle to inspect.</param>
     /// <returns>The extracted comment projection.</returns>
-    internal static CommentProjection ToCommentProjection(this CXCursor cursor)
+    public static CommentProjection ToCommentProjection(this CXCursor cursor)
     {
         var comment = cursor.ParsedComment;
         if (comment.Kind is CXCommentKind.CXComment_Null || comment.IsWhitespace)
@@ -393,11 +381,16 @@ internal static class Helpers
         };
     }
 
-    /// <summary>
-    /// Enumerates the child comments for a Clang comment node.
-    /// </summary>
-    /// <param name="comment">The comment node.</param>
-    /// <returns>The child nodes.</returns>
+    private static ClangSharp.Type? DePointer(this ClangSharp.Type? type)
+    {
+        return type is PointerType or LValueReferenceType or RValueReferenceType ? type.PointeeType : null;
+    }
+
+    private static ClangSharp.Type? DeConst(this ClangSharp.Type? type)
+    {
+        return type?.IsLocalConstQualified is true ? type.Desugar : null;
+    }
+
     private static List<CXComment> GetChildren(this CXComment comment)
     {
         var children = new List<CXComment>();
@@ -409,11 +402,6 @@ internal static class Helpers
         return children;
     }
 
-    /// <summary>
-    /// Converts a comment body to a flat list of description items.
-    /// </summary>
-    /// <param name="comment">The comment node.</param>
-    /// <returns>The converted description items.</returns>
     private static List<IDescriptionItem> ToBodyDescriptionItems(this CXComment comment)
     {
         foreach (var child in comment.GetChildren())
@@ -433,11 +421,6 @@ internal static class Helpers
         return comment.ToParagraphDescriptionItems();
     }
 
-    /// <summary>
-    /// Converts a paragraph node to a list of description items.
-    /// </summary>
-    /// <param name="comment">The paragraph node.</param>
-    /// <returns>The converted paragraph items.</returns>
     private static List<IDescriptionItem> ToParagraphDescriptionItems(this CXComment comment)
     {
         var descriptionItems = new List<IDescriptionItem>();
@@ -446,18 +429,13 @@ internal static class Helpers
             var descriptionItem = child.ToDescriptionItem();
             if (descriptionItem is not null)
             {
-                descriptionItems.Add((IDescriptionItem)descriptionItem);
+                descriptionItems.Add(descriptionItem);
             }
         }
 
         return descriptionItems;
     }
 
-    /// <summary>
-    /// Converts a single comment node into a description item when possible.
-    /// </summary>
-    /// <param name="comment">The comment node.</param>
-    /// <returns>The converted description item, or <see langword="null"/>.</returns>
     private static IDescriptionItem? ToDescriptionItem(this CXComment comment)
     {
         if (comment.IsWhitespace)
@@ -477,11 +455,6 @@ internal static class Helpers
         };
     }
 
-    /// <summary>
-    /// Converts an inline command node into a description item.
-    /// </summary>
-    /// <param name="comment">The inline command node.</param>
-    /// <returns>The converted description item, or <see langword="null"/>.</returns>
     private static IDescriptionItem? ToInlineDescriptionItem(this CXComment comment)
     {
         var items = new List<IDescriptionItem>();
@@ -502,30 +475,19 @@ internal static class Helpers
         return comment.InlineCommandComment_RenderKind switch
         {
             CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Bold => new DescriptionBold(items),
-            CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Monospaced => new DescriptionCode(false,
-                items),
-            CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Emphasized =>
-                new DescriptionItalic(items),
+            CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Monospaced => new DescriptionCode(
+                false, items),
+            CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Emphasized => new DescriptionItalic(items),
             _ => items.Count is 1 ? items[0] : new DescriptionPara(items),
         };
     }
 
-    /// <summary>
-    /// Converts a paragraph node into a paragraph description item.
-    /// </summary>
-    /// <param name="comment">The paragraph node.</param>
-    /// <returns>The paragraph description item, or <see langword="null"/>.</returns>
     private static DescriptionPara? ToParagraphOrNull(this CXComment comment)
     {
         var items = comment.ToParagraphDescriptionItems();
         return items.Count is 0 ? null : new DescriptionPara(items);
     }
 
-    /// <summary>
-    /// Converts a verbatim block node into a code description item.
-    /// </summary>
-    /// <param name="comment">The verbatim block node.</param>
-    /// <returns>The code description item, or <see langword="null"/>.</returns>
     private static DescriptionCode? ToVerbatimBlockDescriptionItem(this CXComment comment)
     {
         var items = new List<IDescriptionItem>();
@@ -547,22 +509,12 @@ internal static class Helpers
         return items.Count is 0 ? null : new DescriptionCode(true, items);
     }
 
-    /// <summary>
-    /// Converts a Clang string into a description text item.
-    /// </summary>
-    /// <param name="text">The Clang string.</param>
-    /// <returns>The description text item, or <see langword="null"/>.</returns>
     private static DescriptionText? ToDescriptionText(this CXString text)
     {
         var value = text.ToSafeString();
         return value.Length is 0 ? null : new DescriptionText(value);
     }
 
-    /// <summary>
-    /// Converts a Clang string to trimmed managed text.
-    /// </summary>
-    /// <param name="text">The Clang string.</param>
-    /// <returns>The trimmed managed text.</returns>
     private static string ToSafeString(this CXString text)
     {
         return text.ToString().Trim();

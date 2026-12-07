@@ -10,6 +10,7 @@ using ClangSharp.Interop;
 
 using Microsoft.CodeAnalysis.CSharp;
 
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.CppBindings.Generator.Semantics;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
@@ -40,13 +41,14 @@ internal static class HeaderCompilerDiscovery
         in CancellationToken cancellationToken)
     {
         const string InputName = "TedToolkitHeaderBindings.cpp";
-        using var input = CXUnsavedFile.Create(InputName, includes);
-        using var index = CXIndex.Create();
-        var translationUnit = CXTranslationUnit.Parse(
-            index, InputName, arguments, [input,], CXTranslationUnit_Flags.CXTranslationUnit_SkipFunctionBodies);
-        using var unit = TranslationUnit.GetOrCreate(translationUnit);
-        ThrowForDiagnostics(translationUnit);
-        ValidateInclusions(translationUnit, options);
+        using var parsed = ClangTranslationUnitParser.Parse(
+            InputName,
+            includes,
+            arguments,
+            CXTranslationUnit_Flags.CXTranslationUnit_SkipFunctionBodies,
+            "Clang could not parse the public binding headers.");
+        var unit = parsed.Unit;
+        ValidateInclusions(unit.Handle, options);
         var platformConvention = options.RuntimeIdentifier == "win-x64" ? CXCallingConv.CXCallingConv_Win64
             : CXCallingConv.CXCallingConv_X86_64SysV;
 
@@ -296,25 +298,5 @@ internal static class HeaderCompilerDiscovery
     private static NotSupportedException UnsupportedType(CXType type, string functionName)
     {
         return new($"'{functionName}' uses unsupported type '{type.Spelling.CString}'.");
-    }
-
-    private static void ThrowForDiagnostics(CXTranslationUnit unit)
-    {
-        var errors = new List<string>();
-        for (uint index = 0; index < unit.NumDiagnostics; index++)
-        {
-            using var diagnostic = unit.GetDiagnostic(index);
-            if (diagnostic.Severity is CXDiagnosticSeverity.CXDiagnostic_Error or CXDiagnosticSeverity.CXDiagnostic_Fatal)
-            {
-                errors.Add(diagnostic.Format(CXDiagnostic.DefaultDisplayOptions).ToString());
-            }
-        }
-
-        if (errors.Count == 0)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException("Clang could not parse the public binding headers.\n" + string.Join("\n", errors));
     }
 }
