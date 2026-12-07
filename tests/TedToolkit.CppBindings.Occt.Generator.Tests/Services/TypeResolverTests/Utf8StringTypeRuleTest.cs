@@ -10,9 +10,7 @@ using System.Reflection;
 using ClangSharp;
 using ClangSharp.Interop;
 
-using TedToolkit.CppBindings.Occt.Generator.Services;
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
-using TedToolkit.CppBindings.Occt.Generator.Services.Rules;
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
@@ -45,7 +43,7 @@ internal sealed class Utf8StringTypeRuleTest
             .Single()
             .Type;
 
-        var resolver = new Resolver(
+        var resolver = new ClangTypeResolver(
         [
             new Utf8StringTypeRule(),
         ]);
@@ -76,7 +74,7 @@ internal sealed class Utf8StringTypeRuleTest
             .Single()
             .Type;
 
-        var resolver = new Resolver(
+        var resolver = new ClangTypeResolver(
         [
             new Utf8StringTypeRule(),
         ]);

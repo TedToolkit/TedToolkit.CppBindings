@@ -5,21 +5,20 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using TedToolkit.CppBindings.Generator.Semantics;
-
-namespace TedToolkit.CppBindings.Occt.Generator.Services;
+namespace TedToolkit.CppBindings.Generator.Semantics;
 
 /// <summary>
 /// Identifies direct handle fields in cross-record managed storage cycles.
 /// </summary>
-internal static class ManagedHandleCycles
+public static class ManagedHandleCycles
 {
     /// <summary>
     /// Marks only handle edges whose pointee storage leads back to the containing record.
     /// </summary>
     /// <param name="records">The admitted native record graph.</param>
-    internal static void Mark(RecordModel[] records)
+    public static void Mark(RecordModel[] records)
     {
+        ArgumentNullException.ThrowIfNull(records);
         var graph = records.ToDictionary(static record => record, static record => record.FieldModels
             .Where(static field => field.Type.Transport.Indirections.Count is 0)
             .Select(static field => field.Type.ReferencedRecord)

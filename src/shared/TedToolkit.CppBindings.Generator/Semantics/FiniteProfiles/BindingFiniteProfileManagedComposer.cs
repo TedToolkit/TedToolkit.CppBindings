@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
+using static TedToolkit.CppBindings.Generator.Semantics.BindingFiniteProfileEmitter;
 using static TedToolkit.RoslynHelper.SourceComposer;
 
 namespace TedToolkit.CppBindings.Generator.Semantics;
@@ -118,11 +119,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
             declaration.AddMember(new Field(new DataType(field.Type), storageName).Private.Readonly);
             constructor.AddParameter(Parameter(new DataType(field.Type), storageName));
             constructor.AddStatement(new Custom("this." + storageName + " = " + storageName + ";"));
-
-            var property = new Property(new DataType(field.Type), field.Name).Public;
-            property.AddAccessor(new Accessor(AccessorType.GET)
-                .AddStatement(new Custom("return " + storageName + ";")));
-            declaration.AddMember(property);
+            declaration.AddMember(GetterProperty(field.Type, field.Name, storageName));
         }
 
         declaration.AddMember(constructor);
@@ -178,10 +175,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
         declaration.AddMember(constructor);
         foreach (var property in result.ComputedProperties ?? Array.Empty<BindingComputedPropertyDefinition>())
         {
-            var declarationProperty = new Property(new DataType(property.Type), property.Name).Public;
-            declarationProperty.AddAccessor(new Accessor(AccessorType.GET)
-                .AddStatement(new Custom("return " + property.Expression + ";")));
-            declaration.AddMember(declarationProperty);
+            declaration.AddMember(GetterProperty(property.Type, property.Name, property.Expression));
         }
 
         return declaration;
@@ -295,18 +289,16 @@ internal sealed class BindingFiniteProfileManagedComposer(
         statements.AddRange(result.Fields.Select(field =>
             field.NativeType + " " + ToCamelCase(field.Name) + " = " + field.InitialValue + ";"));
 
-        var types = operation.Owners.Select(owner => owner.OwnerName + "*")
-            .Concat(operation.Values.Select(ValueFunctionPointerType))
+        var types = OwnerAndValueTypes(operation.Owners, operation.Values)
             .Concat(result.Fields.Select(static field => field.NativeType + "*"))
             .Append("global::TedToolkit.CppBindings.NativeError*")
             .Append("void");
-        var arguments = operation.Owners.Select(OwnerPointerName)
-            .Concat(operation.Values.Select(ValueArgument))
+        var arguments = OwnerAndValueArguments(operation.Owners, operation.Values)
             .Concat(result.Fields.Select(field => "&" + ToCamelCase(field.Name)))
             .Append("&error");
-        var callStatements = new List<string>() { Invoke(operation.NativeExport, types, arguments), };
-        callStatements.AddRange(KeepAlive(operation.Owners));
-        statements.Add(ComposeFixedBlock(OwnerPins(operation.Owners), callStatements));
+        statements.Add(ComposeFixedBlock(
+            OwnerPins(operation.Owners),
+            KeepAlive(operation.Owners).Prepend(Invoke(operation.NativeExport, types, arguments))));
         statements.Add(ManagedErrorCheck());
         statements.Add(
             "return new " + result.Name + "("
@@ -327,21 +319,18 @@ internal sealed class BindingFiniteProfileManagedComposer(
         var statements = ArgumentValidation(operation.Owners, operation.Values);
         var callStatements = new List<string>();
         callStatements.Add("global::TedToolkit.CppBindings.NativeError error = default;");
-        var types = new[] { owner.Name + "*", }
-            .Concat(operation.Owners.Select(parameter => parameter.OwnerName + "*"))
-            .Concat(operation.Values.Select(ValueFunctionPointerType))
+        var types = OwnerAndValueTypes(operation.Owners, operation.Values)
+            .Prepend(owner.Name + "*")
             .Append("global::TedToolkit.CppBindings.NativeError*")
             .Append("void");
-        var arguments = new List<string>() { "resultPointer", }
-            .Concat(operation.Owners.Select(OwnerPointerName))
-            .Concat(operation.Values.Select(ValueArgument))
+        var arguments = OwnerAndValueArguments(operation.Owners, operation.Values)
+            .Prepend("resultPointer")
             .Append("&error");
-        var invokeStatements = new List<string>() { Invoke(operation.NativeExport, types, arguments), };
-        invokeStatements.AddRange(KeepAlive(operation.Owners));
-        invokeStatements.Add(ManagedErrorCheck());
-        var pins = new List<(string Type, string Name, string Expression)>();
-        pins.Add((owner.Name, "resultPointer", "&owner.Value"));
-        pins.AddRange(OwnerPins(operation.Owners));
+        var invokeStatements = KeepAlive(operation.Owners)
+            .Prepend(Invoke(operation.NativeExport, types, arguments))
+            .Append(ManagedErrorCheck());
+        var pins = OwnerPins(operation.Owners);
+        pins.Insert(0, (owner.Name, "resultPointer", "&owner.Value"));
         callStatements.Add(ComposeFixedBlock(pins, invokeStatements));
         callStatements.Add("constructed = true;");
         callStatements.Add("return owner;");
@@ -360,19 +349,16 @@ internal sealed class BindingFiniteProfileManagedComposer(
         var statements = ArgumentValidation(operation.Owners, operation.Values);
         statements.Add("global::TedToolkit.CppBindings.NativeError error = default;");
         var transportType = operation.ManagedTransportType ?? operation.ManagedReturnType;
-        var types = operation.Owners.Select(parameter => parameter.OwnerName + "*")
-            .Concat(operation.Values.Select(ValueFunctionPointerType))
+        var types = OwnerAndValueTypes(operation.Owners, operation.Values)
             .Append("global::TedToolkit.CppBindings.NativeError*")
             .Append(transportType);
-        var arguments = operation.Owners.Select(OwnerPointerName)
-            .Concat(operation.Values.Select(ValueArgument))
+        var arguments = OwnerAndValueArguments(operation.Owners, operation.Values)
             .Append("&error");
-        var callStatements = new List<string>();
-        callStatements.Add("var result = " + Invoke(operation.NativeExport, types, arguments));
-        callStatements.AddRange(KeepAlive(operation.Owners));
-        callStatements.Add(ManagedErrorCheck());
         var cast = operation.ManagedReturnType == transportType ? "" : "(" + operation.ManagedReturnType + ")";
-        callStatements.Add("return " + cast + "result;");
+        var callStatements = KeepAlive(operation.Owners)
+            .Prepend("var result = " + Invoke(operation.NativeExport, types, arguments))
+            .Append(ManagedErrorCheck())
+            .Append("return " + cast + "result;");
         statements.Add(ComposeFixedBlock(OwnerPins(operation.Owners), callStatements));
         declaration.AddStatement(new Custom(JoinLines(statements)));
         return declaration;
@@ -475,8 +461,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
         var countArguments = new[] { OwnerPointerName(operation.Owner), }
             .Concat(operation.Buffers.Select(buffer => "&" + buffer.CountName))
             .Append("&error");
-        var countStatements = new List<string>() { Invoke(operation.CountExport, countTypes, countArguments), };
-        countStatements.AddRange(KeepAlive(owners));
+        var countStatements = KeepAlive(owners).Prepend(Invoke(operation.CountExport, countTypes, countArguments));
         statements.Add(ComposeFixedBlock(OwnerPins(owners), countStatements));
         statements.Add(ManagedErrorCheck());
         statements.Add(
@@ -495,8 +480,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
             .Concat(operation.Buffers.SelectMany(buffer =>
                 new[] { BufferPointerName(buffer), buffer.CountName, }))
             .Append("&error");
-        var copyStatements = new List<string>() { Invoke(operation.NativeExport, copyTypes, copyArguments), };
-        copyStatements.AddRange(KeepAlive(owners));
+        var copyStatements = KeepAlive(owners).Prepend(Invoke(operation.NativeExport, copyTypes, copyArguments));
         var copyPins = OwnerPins(owners);
         copyPins.AddRange(operation.Buffers.Select(buffer =>
             (buffer.ElementType, BufferPointerName(buffer), ToCamelCase(buffer.PropertyName))));
@@ -553,7 +537,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
                + "var constructed = false;\n"
                + "try\n"
                + "{\n"
-               + Indent(JoinLines(body), 4) + "\n"
+               + Indent(JoinLines(body), 4, trim: false) + "\n"
                + "}\n"
                + "finally\n"
                + "{\n"
@@ -623,17 +607,6 @@ internal sealed class BindingFiniteProfileManagedComposer(
                + string.Join(", ", arguments) + ");";
     }
 
-    private static string ComposeFixedBlock(
-        IReadOnlyList<(string Type, string Name, string Expression)> pins,
-        IEnumerable<string> statements)
-    {
-        var lines = pins.Select(static pin => "fixed (" + pin.Type + "* " + pin.Name + " = " + pin.Expression + ")")
-            .Append("{")
-            .Concat(statements.Select(static statement => Indent(statement, 4)))
-            .Append("}");
-        return JoinLines(lines);
-    }
-
     private static TedToolkit.RoslynHelper.Syntaxes.Attribute LayoutAttribute(int size, int alignment)
     {
         return Attribute<StructLayoutAttribute>()
@@ -648,32 +621,31 @@ internal sealed class BindingFiniteProfileManagedComposer(
             .AddAccessor(new Accessor(AccessorType.GET));
     }
 
-    private static string GetContainingType(BindingFiniteOperationDefinition operation)
+    private static Property GetterProperty(string type, string name, string expression)
     {
-        return operation switch
-        {
-            BindingCompositeOperationDefinition value => value.ContainingType,
-            BindingOwnedOperationDefinition value => value.ContainingType,
-            BindingScalarOperationDefinition value => value.ContainingType,
-            BindingFreeFunctionDefinition value => value.ContainingType,
-            BindingTwoPhaseOperationDefinition value => value.ContainingType,
-            _ => throw new InvalidOperationException("A buffer owner operation is emitted on its owner type."),
-        };
+        return new Property(new DataType(type), name).Public
+            .AddAccessor(new Accessor(AccessorType.GET).AddStatement(new Custom("return " + expression + ";")));
+    }
+
+    private static IEnumerable<string> OwnerAndValueTypes(
+        IReadOnlyList<BindingOwnerParameterDefinition> owners,
+        IReadOnlyList<BindingValueParameterDefinition> values)
+    {
+        return owners.Select(static owner => owner.OwnerName + "*")
+            .Concat(values.Select(ValueFunctionPointerType));
+    }
+
+    private static IEnumerable<string> OwnerAndValueArguments(
+        IReadOnlyList<BindingOwnerParameterDefinition> owners,
+        IReadOnlyList<BindingValueParameterDefinition> values)
+    {
+        return owners.Select(OwnerPointerName)
+            .Concat(values.Select(ValueArgument));
     }
 
     private static string OwnerPointerName(BindingOwnerParameterDefinition owner)
     {
         return owner.Name + "Pointer";
-    }
-
-    private static string BufferPointerName(BindingBufferDefinition buffer)
-    {
-        return buffer.PointerName ?? ToCamelCase(buffer.Name) + "Pointer";
-    }
-
-    private static string BufferPointerName(BindingTwoPhaseBufferDefinition buffer)
-    {
-        return buffer.PointerName ?? ToCamelCase(buffer.PropertyName) + "Pointer";
     }
 
     private static string ValueFunctionPointerType(BindingValueParameterDefinition value)
@@ -685,26 +657,5 @@ internal sealed class BindingFiniteProfileManagedComposer(
     {
         var argument = value.ManagedArgumentExpression.Replace("$value", value.Name, StringComparison.Ordinal);
         return value.PassByPointer ? "&" + argument : argument;
-    }
-
-    private static T Find<T>(IReadOnlyList<T> values, string name, Func<T, string> selector)
-    {
-        return values.Single(value => selector(value) == name);
-    }
-
-    private static string ToCamelCase(string value)
-    {
-        return char.ToLowerInvariant(value[0]) + value[1..];
-    }
-
-    private static string JoinLines(IEnumerable<string> lines)
-    {
-        return string.Join("\n", lines);
-    }
-
-    private static string Indent(string value, int spaces)
-    {
-        var indentation = new string(' ', spaces);
-        return indentation + value.Replace("\n", "\n" + indentation, StringComparison.Ordinal);
     }
 }

@@ -8,6 +8,8 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
+using Microsoft.CodeAnalysis.CSharp;
+
 using TedToolkit.FileSystem;
 
 namespace TedToolkit.CppBindings.Generator;
@@ -25,14 +27,6 @@ internal static class GenerationOutput
         "^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\\.|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    private static readonly HashSet<string> CSharpKeywords = new(
-        ("abstract as base bool break byte case catch char checked class const continue decimal default delegate do double "
-         + "else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is "
-         + "lock long namespace new null object operator out override params private protected public readonly ref return sbyte "
-         + "sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe "
-         + "ushort using virtual void volatile while").Split(' '),
-        StringComparer.Ordinal);
-
     /// <summary>
     /// Validates source publication settings before provider preparation.
     /// </summary>
@@ -42,7 +36,8 @@ internal static class GenerationOutput
     {
         _ = options.GetNativeLibraryBaseName();
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CSharpNamespace);
-        if (options.CSharpNamespace.Split('.').Any(static part => !Identifier.IsMatch(part) || CSharpKeywords.Contains(part)))
+        if (options.CSharpNamespace.Split('.').Any(static part =>
+                !Identifier.IsMatch(part) || SyntaxFacts.GetKeywordKind(part) != SyntaxKind.None))
         {
             throw new ArgumentException("The generated namespace must contain portable C# identifiers.", nameof(options));
         }

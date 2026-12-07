@@ -5,8 +5,6 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
-
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Options.GenerationOptionsTests;
 
 /// <summary>
@@ -22,12 +20,16 @@ internal sealed class GetResolvedValuesTest
     public async Task Should_return_user_triplet_without_resolver_when_triplet_is_configured_Async()
     {
         var options = CreateOptions() with { Triplet = "arm64-osx", };
-        var resolver = new SpyVcpkgDefaultTripletResolver();
+        var callCount = 0;
 
-        var triplet = options.GetTriplet(resolver);
+        var triplet = options.GetTriplet(() =>
+        {
+            callCount++;
+            return "x64-windows";
+        });
 
         await Assert.That(triplet).IsEqualTo("arm64-osx");
-        await Assert.That(resolver.TripletCallCount).IsEqualTo(0);
+        await Assert.That(callCount).IsEqualTo(0);
     }
 
     /// <summary>
@@ -38,12 +40,16 @@ internal sealed class GetResolvedValuesTest
     public async Task Should_resolve_triplet_when_triplet_is_not_configured_Async()
     {
         var options = CreateOptions();
-        var resolver = new SpyVcpkgDefaultTripletResolver() { Triplet = "x64-windows-static", };
+        var callCount = 0;
 
-        var triplet = options.GetTriplet(resolver);
+        var triplet = options.GetTriplet(() =>
+        {
+            callCount++;
+            return "x64-windows-static";
+        });
 
         await Assert.That(triplet).IsEqualTo("x64-windows-static");
-        await Assert.That(resolver.TripletCallCount).IsEqualTo(1);
+        await Assert.That(callCount).IsEqualTo(1);
     }
 
     /// <summary>
@@ -96,18 +102,5 @@ internal sealed class GetResolvedValuesTest
             CSharpFolder = new(Path.GetTempPath()),
             CppFolder = new(Path.GetTempPath()),
         };
-    }
-
-    private sealed class SpyVcpkgDefaultTripletResolver : IVcpkgDefaultTripletResolver
-    {
-        public string Triplet { get; init; } = "x64-windows";
-
-        public int TripletCallCount { get; private set; }
-
-        public string GetTriplet()
-        {
-            TripletCallCount++;
-            return Triplet;
-        }
     }
 }

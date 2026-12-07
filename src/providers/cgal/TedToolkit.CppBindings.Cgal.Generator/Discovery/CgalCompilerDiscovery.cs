@@ -8,8 +8,9 @@
 using System.Security.Cryptography;
 using System.Text;
 
-using ClangSharp;
 using ClangSharp.Interop;
+
+using TedToolkit.CppBindings.Generator.Clang;
 
 namespace TedToolkit.CppBindings.Cgal.Generator;
 
@@ -41,8 +42,6 @@ internal static class CgalCompilerDiscovery
             selectedHeaders.Order(StringComparer.Ordinal).Select(static header => $"#include <{header}>"))
             + Environment.NewLine
             + CgalSemanticCatalog.RenderCompilerProbe(profile);
-        using var unsaved = CXUnsavedFile.Create(RelayFileName, relay);
-        using var index = CXIndex.Create();
         string[] arguments =
         [
             "-std=c++20",
@@ -53,17 +52,15 @@ internal static class CgalCompilerDiscovery
             "-I" + includeRoot,
             .. commandLineArgs,
         ];
-        var translationUnit = CXTranslationUnit.Parse(
-            index,
+        using var parsed = ClangTranslationUnitParser.Parse(
             RelayFileName,
+            relay,
             arguments,
-            [unsaved,],
-            CXTranslationUnit_Flags.CXTranslationUnit_SkipFunctionBodies);
-        using var unit = TranslationUnit.GetOrCreate(translationUnit);
-        ThrowForDiagnostics(ref translationUnit);
+            CXTranslationUnit_Flags.CXTranslationUnit_SkipFunctionBodies,
+            "Clang could not parse the finite CGAL profile.");
 
         var declarations = new Dictionary<string, CgalCompilerDeclaration>(StringComparer.Ordinal);
-        Visit(unit.TranslationUnitDecl.Handle, includeRoot, reachableHeaders, declarations);
+        Visit(parsed.Unit.TranslationUnitDecl.Handle, includeRoot, reachableHeaders, declarations);
         return Array.AsReadOnly(declarations.Values
             .OrderBy(static item => item.Header, StringComparer.Ordinal)
             .ThenBy(static item => item.Signature, StringComparer.Ordinal)
@@ -103,9 +100,9 @@ internal static class CgalCompilerDiscovery
     {
         declaration = null!;
         if (!IsDeclarationKind(cursor.kind)
-            || !TryGetHeader(cursor, includeRoot, out var header)
+            || !cursor.TryGetRelativeHeader(includeRoot, out var header)
             || !reachableHeaders.Contains(header)
-            || !IsPublic(cursor))
+            || !cursor.IsPublicDeclaration())
         {
             return false;
         }
@@ -122,7 +119,7 @@ internal static class CgalCompilerDiscovery
         using var kind = cursor.KindSpelling;
         var usr = cursorUsr.CString;
         var type = cursorType.CString;
-        var signature = GetQualifiedName(cursor) + (string.IsNullOrWhiteSpace(type) ? "" : " : " + type);
+        var signature = cursor.GetQualifiedName() + (string.IsNullOrWhiteSpace(type) ? "" : " : " + type);
         var sourceIdentity = string.IsNullOrWhiteSpace(usr)
             ? header + "|" + cursor.kind + "|" + signature
             : usr;
@@ -138,7 +135,7 @@ internal static class CgalCompilerDiscovery
 
     private static bool IsDirectNonTemplate(CXCursor cursor)
     {
-        if (cursor.kind == CXCursorKind.CXCursor_Namespace || IsOpenTemplateKind(cursor.kind))
+        if (cursor.kind == CXCursorKind.CXCursor_Namespace || cursor.kind.IsOpenTemplateKind())
         {
             return false;
         }
@@ -146,7 +143,7 @@ internal static class CgalCompilerDiscovery
         var current = cursor.SemanticParent;
         while (!current.IsNull && current.kind != CXCursorKind.CXCursor_TranslationUnit)
         {
-            if (IsOpenTemplateKind(current.kind))
+            if (current.kind.IsOpenTemplateKind())
             {
                 return false;
             }
@@ -155,36 +152,6 @@ internal static class CgalCompilerDiscovery
         }
 
         return true;
-    }
-
-    private static bool IsOpenTemplateKind(CXCursorKind kind)
-    {
-        return kind is CXCursorKind.CXCursor_TemplateTypeParameter
-            or CXCursorKind.CXCursor_NonTypeTemplateParameter
-            or CXCursorKind.CXCursor_TemplateTemplateParameter
-            or CXCursorKind.CXCursor_FunctionTemplate
-            or CXCursorKind.CXCursor_ClassTemplate
-            or CXCursorKind.CXCursor_ClassTemplatePartialSpecialization
-            or CXCursorKind.CXCursor_TypeAliasTemplateDecl;
-    }
-
-    private static string GetQualifiedName(CXCursor cursor)
-    {
-        var names = new Stack<string>();
-        var current = cursor;
-        while (!current.IsNull && current.kind != CXCursorKind.CXCursor_TranslationUnit)
-        {
-            using var name = current.Spelling;
-            var spelling = name.CString;
-            if (!string.IsNullOrWhiteSpace(spelling))
-            {
-                names.Push(spelling);
-            }
-
-            current = current.SemanticParent;
-        }
-
-        return string.Join("::", names);
     }
 
     private static bool IsDeclarationKind(CXCursorKind kind)
@@ -213,74 +180,5 @@ internal static class CgalCompilerDiscovery
             or CXCursorKind.CXCursor_UsingDeclaration
             or CXCursorKind.CXCursor_TypeAliasDecl
             or CXCursorKind.CXCursor_TypeAliasTemplateDecl;
-    }
-
-    private static bool IsPublic(CXCursor cursor)
-    {
-        var current = cursor;
-        while (current.kind != CXCursorKind.CXCursor_TranslationUnit
-               && current.kind != CXCursorKind.CXCursor_NoDeclFound)
-        {
-            if (clang.getCXXAccessSpecifier(current) is
-                CX_CXXAccessSpecifier.CX_CXXPrivate or CX_CXXAccessSpecifier.CX_CXXProtected)
-            {
-                return false;
-            }
-
-            var parent = clang.getCursorSemanticParent(current);
-            if (parent == current)
-            {
-                break;
-            }
-
-            current = parent;
-        }
-
-        return true;
-    }
-
-    private static bool TryGetHeader(CXCursor cursor, string includeRoot, out string header)
-    {
-        clang.getCursorLocation(cursor).GetFileLocation(out var file, out _, out _, out _);
-        using var name = file.Name;
-        var path = name.CString;
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            header = "";
-            return false;
-        }
-
-        var relative = Path.GetRelativePath(includeRoot, path).Replace('\\', '/');
-        if (relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(relative))
-        {
-            header = "";
-            return false;
-        }
-
-        header = relative;
-        return true;
-    }
-
-    private static void ThrowForDiagnostics(ref CXTranslationUnit translationUnit)
-    {
-        var errors = new List<string>();
-        for (uint index = 0; index < translationUnit.NumDiagnostics; index++)
-        {
-            using var diagnostic = translationUnit.GetDiagnostic(index);
-            if (diagnostic.Severity is CXDiagnosticSeverity.CXDiagnostic_Error
-                or CXDiagnosticSeverity.CXDiagnostic_Fatal)
-            {
-                errors.Add(diagnostic.Format(CXDiagnostic.DefaultDisplayOptions).ToString());
-            }
-        }
-
-        if (errors.Count == 0)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            "Clang could not parse the finite CGAL profile." + Environment.NewLine
-            + string.Join(Environment.NewLine, errors));
     }
 }

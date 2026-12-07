@@ -10,9 +10,9 @@ using System.Reflection;
 using ClangSharp;
 using ClangSharp.Interop;
 
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.CppBindings.Generator.Semantics;
 using TedToolkit.CppBindings.Occt.Generator.Services;
-using TedToolkit.CppBindings.Occt.Generator.Services.Rules;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
@@ -46,7 +46,12 @@ internal sealed class HandleTypeRuleTest
             .OfType<FunctionDecl>()
             .Single(static function => function.Name == "GetHandle")
             .ReturnType;
-        var resolver = new Resolver([new HandleTypeRule(),]);
+        var resolver = new ClangTypeResolver(
+        [
+            new IntrusiveHandleTypeRule(
+                OcctClangPolicy.HandlePrefixes,
+                "global::TedToolkit.CppBindings.Occt.handle"),
+        ]);
 
         var resolved = resolver.Resolve(returnType);
 

@@ -6,7 +6,6 @@
 // -----------------------------------------------------------------------
 
 using System.Collections.ObjectModel;
-using System.Text.Json;
 
 using TedToolkit.CppBindings.Generator;
 using TedToolkit.CppBindings.Generator.Semantics;
@@ -30,7 +29,7 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
 
     /// <summary>Initializes a provider using the process <c>VCPKG_ROOT</c>.</summary>
     public FclGenerationProvider()
-        : this(ResolveVcpkgRoot())
+        : this(VcpkgHeaderInventory.ResolveRoot())
     {
     }
 
@@ -45,7 +44,8 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
     /// <param name="vcpkgRoot">The vcpkg root that supplies the locked FCL package.</param>
     /// <param name="triplet">The installed target triplet.</param>
     public FclGenerationProvider(in DirectoryPath vcpkgRoot, string triplet)
-        : base(FclSemanticProfile.Create())
+        : base(BindingSemanticProfiles.CreateFinite(
+            closedTemplateRejectionReason: "The FCL profile admits only closed templates."))
     {
         ArgumentNullException.ThrowIfNull(vcpkgRoot.FullName, nameof(vcpkgRoot));
         _vcpkgRoot = vcpkgRoot.GetFullPath();
@@ -75,9 +75,6 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
     public FclProfile Profile { get; } = new();
 
     /// <inheritdoc />
-    public override IReadOnlyList<Type> PreparationModules { get; } = Array.Empty<Type>();
-
-    /// <inheritdoc />
     protected override Task<BindingProviderModel> CreateProviderModelAsync(CancellationToken cancellationToken)
     {
         return CreateProviderModelAsync(null, cancellationToken);
@@ -97,42 +94,42 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
         in CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ValidateNativeLibraryVersion(nativeLibraryVersion);
+        ValidateLockedVersion(nativeLibraryVersion, Profile.Versions["Fcl"], "FCL", Profile.ProfileId);
         var sourceInventory = VcpkgHeaderInventory.ResolveLocked(
             _vcpkgRoot / "installed", Profile.Versions["Triplet"], "FCL", Profile.Versions["Fcl"], [FclHeader,]);
         BindingSourceDefinition[] managedSources =
         [
-            JsonSource("admitted-inventory.json", Admitted),
-            JsonSource("candidate-inventory.json", Admitted.Select(static id => new
+            BindingSourceDefinition.FromJson("admitted-inventory.json", Admitted),
+            BindingSourceDefinition.FromJson("candidate-inventory.json", Admitted.Select(static id => new
             {
                 id,
                 disposition = "finite-profile-candidate",
             })),
-            JsonSource("layout-inventory.json", new[]
+            BindingSourceDefinition.FromJson("layout-inventory.json", new[]
             {
                 new { id = "FclVector3", size = 24, alignment = 8, proof = "compiler-static-assert" },
                 new { id = "FclBvhModelAdapter", size = 8, alignment = 8, proof = "compiler-static-assert" },
             }),
-            JsonSource("managed-inventory.json", Admitted),
-            JsonSource("ownership-inventory.json", new[]
+            BindingSourceDefinition.FromJson("managed-inventory.json", Admitted),
+            BindingSourceDefinition.FromJson("ownership-inventory.json", new[]
             {
                 new { id = "FclBvhModel", ownership = "Owned", nativeStorage = "FclBvhModelAdapter" },
                 new { id = "FclVector3", ownership = "value", nativeStorage = "FclVector3Transport" },
             }),
-            JsonSource("profile-manifest.json", Profile),
-            JsonSource("source-declaration-inventory.json", Admitted.Select(static id => new
+            BindingSourceDefinition.FromJson("profile-manifest.json", Profile),
+            BindingSourceDefinition.FromJson("source-declaration-inventory.json", Admitted.Select(static id => new
             {
                 id,
                 header = FclHeader,
                 disposition = "finite-profile-candidate",
             })),
-            JsonSource("source-inventory.json", sourceInventory.Select(static item => new
+            BindingSourceDefinition.FromJson("source-inventory.json", sourceInventory.Select(static item => new
             {
                 header = item.Header,
                 disposition = item.Disposition,
             })),
-            JsonSource("toolchain-inventory.json", Profile.Versions),
-            JsonSource("unsupported-inventory.json", new[]
+            BindingSourceDefinition.FromJson("toolchain-inventory.json", Profile.Versions),
+            BindingSourceDefinition.FromJson("unsupported-inventory.json", new[]
             {
                 new { id = "callbacks", reason = "callbacks-outside-finite-profile" },
                 new { id = "contact-transforms", reason = "contact-transforms-outside-finite-profile" },
@@ -141,54 +138,24 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
             }),
         ];
         var finiteApi = FclFiniteProfile.Create(Profile);
-        var emissionProfile = FclSemanticProfile.CreateEmissionProfile();
-        BindingSourceDefinition[] nativeSources =
-        [
-            JsonSource("native-inventory.json", finiteApi.NativeExportOrder),
-        ];
         return Task.FromResult(new BindingProviderModel(
             [],
             [],
-            emissionProfile,
+            new()
+            {
+                CSharpNamespace = "TedToolkit.CppBindings.Fcl",
+                ManagedNativeErrorProjection = "global::TedToolkit.CppBindings.Fcl.NativeErrorProjection",
+                NativeErrorClearExport = "Fcl_NativeError_Clear",
+                NativePreamble = "// <auto-generated />\n",
+                NativeErrorPreamble = "",
+                NativeErrorSetter = "SetError",
+            },
             managedSources,
-            nativeSources,
+            [BindingSourceDefinition.FromJson("native-inventory.json", finiteApi.NativeExportOrder),],
             [],
-            FclSemanticProfile.ManagedSourceStem,
-            FclSemanticProfile.NativeSourceStem,
+            BindingSemanticProfiles.ManagedSourceStem,
+            BindingSemanticProfiles.NativeSourceStem,
             FclFiniteProfile.CreateNativeProject(Profile, nativeLibraryVersion),
             [finiteApi,]));
-    }
-
-    private void ValidateNativeLibraryVersion(Version? requestedVersion)
-    {
-        var profileVersionText = Profile.Versions["Fcl"].Split('#', 2)[0];
-        if (requestedVersion is null
-            || (Version.TryParse(profileVersionText, out var profileVersion)
-                && requestedVersion == profileVersion))
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            $"Requested FCL {requestedVersion} does not match finite profile '{Profile.ProfileId}' "
-            + $"version {Profile.Versions["Fcl"]}.");
-    }
-
-    private static BindingSourceDefinition JsonSource(string path, object value)
-    {
-        var text = JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        return new(path, (writer, token) => writer.WriteAsync(text.AsMemory(), token));
-    }
-
-    private static DirectoryPath ResolveVcpkgRoot()
-    {
-        var path = Environment.GetEnvironmentVariable("VCPKG_ROOT");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            throw new InvalidOperationException(
-                "VCPKG_ROOT is required when a vcpkg root is not supplied explicitly.");
-        }
-
-        return new DirectoryPath(path).GetFullPath();
     }
 }

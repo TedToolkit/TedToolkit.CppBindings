@@ -69,25 +69,26 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
 
     private void AppendShadowedTypeAliases(StringBuilder builder)
     {
-        foreach (var typeName in record.MethodModels
-                     .SelectMany(static method => method.Parameters
-                         .Select(static parameter => parameter.Type)
-                         .Prepend(method.ReturnType))
-                     .Where(type => type.IsRecord && IsCppTypeShadowed(type.CppValueTypeName))
-                     .Select(static type => type.CppValueTypeName)
-                     .Distinct(StringComparer.Ordinal))
+        var shadowedTypes = record.MethodModels
+            .SelectMany(static method => method.Parameters
+                .Select(static parameter => parameter.Type)
+                .Prepend(method.ReturnType))
+            .Where(type => type.IsRecord && IsCppTypeShadowed(type.CppValueTypeName))
+            .Select(static type => type.CppValueTypeName)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (shadowedTypes.Length is 0)
+        {
+            return;
+        }
+
+        foreach (var typeName in shadowedTypes)
         {
             _ = builder.Append("using ").Append(GetNativeTypeAlias(typeName)).Append(" = ")
                 .Append(typeName).Append(";\n");
         }
 
-        if (record.MethodModels.Any(method => method.Parameters
-            .Select(static parameter => parameter.Type)
-            .Prepend(method.ReturnType)
-            .Any(type => type.IsRecord && IsCppTypeShadowed(type.CppValueTypeName))))
-        {
-            _ = builder.Append('\n');
-        }
+        _ = builder.Append('\n');
     }
 
     private IEnumerable<string> GetRequiredHeaders(RecordModel recordModel)
@@ -183,9 +184,12 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
                 return;
 
             case MethodModelType.DELETE:
+            case MethodModelType.VALUE_DELETE:
+            case MethodModelType.INTRUSIVE_RELEASE:
                 _ = builder.Append("extern \"C\" void ").Append(exportName).Append('(')
                     .Append(record.Type.CppTypeName).Append("* self) noexcept\n{\n");
-                if (record.ObjectKind is NativeObjectKind.IntrusiveHandle)
+                if (method.Type is MethodModelType.INTRUSIVE_RELEASE
+                    || (method.Type is MethodModelType.DELETE && record.ObjectKind is NativeObjectKind.IntrusiveHandle))
                 {
                     AppendIntrusiveRelease(builder);
                 }
@@ -196,21 +200,6 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
                         .Append(";\n        self->~Native();\n    }\n");
                 }
 
-                _ = builder.Append("}\n\n");
-                return;
-
-            case MethodModelType.VALUE_DELETE:
-                _ = builder.Append("extern \"C\" void ").Append(exportName).Append('(')
-                    .Append(record.Type.CppTypeName).Append("* self) noexcept\n{\n")
-                    .Append("    if (self != nullptr)\n    {\n        using Native = ")
-                    .Append(record.Type.CppTypeName)
-                    .Append(";\n        self->~Native();\n    }\n}\n\n");
-                return;
-
-            case MethodModelType.INTRUSIVE_RELEASE:
-                _ = builder.Append("extern \"C\" void ").Append(exportName).Append('(')
-                    .Append(record.Type.CppTypeName).Append("* self) noexcept\n{\n");
-                AppendIntrusiveRelease(builder);
                 _ = builder.Append("}\n\n");
                 return;
 
@@ -286,27 +275,16 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
         var returnsRecordValue = !returnsHandleValue
                                  && method.ReturnType.IsRecord
                                  && method.ReturnType.Transport.Indirections.Count is 0;
-        var returnsReference = GetFirstIndirection(method.ReturnType)
+        var returnsReference = method.ReturnType.Transport.FirstIndirection
                                is TypeIndirectionKind.LValueReference or TypeIndirectionKind.RValueReference;
-        _ = builder.Append("extern \"C\" ");
-        if (returnsHandleValue)
+        var nativeReturnType = (returnsHandleValue, returnsRecordValue, returnsReference) switch
         {
-            _ = builder.Append(method.ReturnType.IntrusiveHandleElementCppType).Append("* ")
-                .Append(exportName).Append('(');
-        }
-        else if (returnsRecordValue)
-        {
-            _ = builder.Append("void ").Append(exportName).Append('(');
-        }
-        else if (returnsReference)
-        {
-            _ = builder.Append(GetReferencedCppType(method.ReturnType)).Append("* ")
-                .Append(exportName).Append('(');
-        }
-        else
-        {
-            _ = builder.Append(method.ReturnType.CppTypeName).Append(' ').Append(exportName).Append('(');
-        }
+            (true, _, _) => method.ReturnType.IntrusiveHandleElementCppType + "*",
+            (_, true, _) => "void",
+            (_, _, true) => GetReferencedCppType(method.ReturnType) + "*",
+            _ => method.ReturnType.CppTypeName,
+        };
+        _ = builder.Append("extern \"C\" ").Append(nativeReturnType).Append(' ').Append(exportName).Append('(');
 
         AppendParameters(builder, method.Parameters, !method.IsStatic, method.IsConst);
         if (returnsRecordValue)
@@ -370,17 +348,13 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
                 .Append("\n    }\n")
                 .Append("    return result;\n");
         }
-        else if (returnsRecordValue)
+        else
         {
-            _ = builder.Append(')');
-        }
-        else if (returnsReference)
-        {
-            _ = builder.Append(')');
-        }
+            if (returnsRecordValue || returnsReference)
+            {
+                _ = builder.Append(')');
+            }
 
-        if (!returnsHandleValue)
-        {
             _ = builder.Append(";\n");
         }
 
@@ -506,35 +480,18 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
 
     private static void AppendArguments(StringBuilder builder, IReadOnlyList<ParameterModel> parameters)
     {
-        for (var index = 0; index < parameters.Count; index++)
-        {
-            if (index > 0)
-            {
-                _ = builder.Append(", ");
-            }
-
-            AppendTransportArgument(builder, parameters[index]);
-        }
+        _ = builder.AppendJoin(", ", parameters.Select(FormatTransportArgument));
     }
 
     private static void AppendArguments(StringBuilder builder, MethodModel method)
     {
-        AppendArguments(builder, method.Parameters);
-        for (var index = 0; index < method.NativeDefaultArguments.Count; index++)
-        {
-            if (method.Parameters.Count > 0 || index > 0)
-            {
-                _ = builder.Append(", ");
-            }
-
-            _ = builder.Append(method.NativeDefaultArguments[index]);
-        }
+        _ = builder.AppendJoin(", ", method.Parameters.Select(FormatTransportArgument).Concat(method.NativeDefaultArguments));
     }
 
     private static void AppendTransportParameter(StringBuilder builder, ParameterModel parameter)
     {
         var type = parameter.Type;
-        var firstIndirection = GetFirstIndirection(type);
+        var firstIndirection = type.Transport.FirstIndirection;
         if (firstIndirection is TypeIndirectionKind.LValueReference or TypeIndirectionKind.RValueReference)
         {
             _ = builder.Append(GetReferencedCppType(type)).Append("* ").Append(parameter.Name);
@@ -550,29 +507,21 @@ public sealed class BindingNativeEmitter(RecordModel record, BindingEmissionProf
         _ = builder.Append(type.CppTypeName).Append(' ').Append(parameter.Name);
     }
 
-    private static void AppendTransportArgument(StringBuilder builder, ParameterModel parameter)
+    private static string FormatTransportArgument(ParameterModel parameter)
     {
-        var firstIndirection = GetFirstIndirection(parameter.Type);
+        var firstIndirection = parameter.Type.Transport.FirstIndirection;
         if (firstIndirection is TypeIndirectionKind.RValueReference)
         {
-            _ = builder.Append("std::move(*").Append(parameter.Name).Append(')');
+            return "std::move(*" + parameter.Name + ")";
         }
-        else if (firstIndirection is TypeIndirectionKind.LValueReference
-                 || (parameter.Type.IsRecord && parameter.Type.Transport.Indirections.Count is 0))
-        {
-            _ = builder.Append('*').Append(parameter.Name);
-        }
-        else
-        {
-            _ = builder.Append(parameter.Name);
-        }
-    }
 
-    private static TypeIndirectionKind? GetFirstIndirection(TypeModel type)
-    {
-        return type.Transport.Indirections.Count is 0
-            ? null
-            : type.Transport.Indirections[0].Kind;
+        if (firstIndirection is TypeIndirectionKind.LValueReference
+            || (parameter.Type.IsRecord && parameter.Type.Transport.Indirections.Count is 0))
+        {
+            return "*" + parameter.Name;
+        }
+
+        return parameter.Name;
     }
 
     private void AppendErrorParameter(StringBuilder builder, MethodModel method, bool hasPrevious)

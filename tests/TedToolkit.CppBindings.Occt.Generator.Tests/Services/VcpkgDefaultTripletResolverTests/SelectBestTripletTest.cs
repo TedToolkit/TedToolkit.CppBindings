@@ -7,7 +7,7 @@
 
 using System.Runtime.InteropServices;
 
-using TedToolkit.CppBindings.Occt.Generator.Services;
+using TedToolkit.CppBindings.Generator;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Services.VcpkgDefaultTripletResolverTests;
 
@@ -23,7 +23,7 @@ internal sealed class SelectBestTripletTest
     [Test]
     public async Task Should_prefer_host_platform_triplet_when_multiple_occt_triplets_are_installed_Async()
     {
-        var triplet = VcpkgDefaultTripletResolver.SelectBestTriplet(
+        var triplet = VcpkgTripletResolver.SelectBestTriplet(
             ["arm64-osx", "x64-linux", "x64-windows",],
             OSPlatform.Windows,
             Architecture.X64);
@@ -38,7 +38,7 @@ internal sealed class SelectBestTripletTest
     [Test]
     public async Task Should_fallback_to_compatible_host_family_when_exact_triplet_is_missing_Async()
     {
-        var triplet = VcpkgDefaultTripletResolver.SelectBestTriplet(
+        var triplet = VcpkgTripletResolver.SelectBestTriplet(
             ["x64-windows-static", "x64-linux",],
             OSPlatform.Windows,
             Architecture.X64);

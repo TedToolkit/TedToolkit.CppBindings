@@ -39,7 +39,7 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
     /// <param name="sourceRoot">The checkout root containing the VERSION and source entries.</param>
     /// <exception cref="InvalidOperationException">The checkout has a different version.</exception>
     public SmlibGenerationProvider(in DirectoryPath sourceRoot)
-        : base(new([], new FinitePolicy(), new FinitePolicy(), []))
+        : base(BindingSemanticProfiles.CreateFinite(admitAllLayouts: false))
     {
         _inputs = NativeSources.FromSourceDirectory(
             sourceRoot,
@@ -54,9 +54,6 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
 
         throw new InvalidOperationException($"The SMLib profile requires USD BRep {SourceVersion}. Found '{version}'.");
     }
-
-    /// <inheritdoc />
-    public override IReadOnlyList<Type> PreparationModules { get; } = Array.Empty<Type>();
 
     /// <inheritdoc />
     protected override Task<BindingProviderModel> CreateProviderModelAsync(CancellationToken cancellationToken)
@@ -96,7 +93,7 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
             NativeErrorPreamble = "",
         };
         return new(
-            [], [], profile, [], [], [], "managed-source-stem", "native-source-stem",
+            [], [], profile, [], [], [], BindingSemanticProfiles.ManagedSourceStem, BindingSemanticProfiles.NativeSourceStem,
             CreateNativeProject(), [CreateApi(),]);
     }
 
@@ -106,25 +103,13 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
             NativeLibraryBaseName, NativeLibraryBaseName, 17, [new("Threads", "REQUIRED"),],
             compileDefinitions: ["SM_API_EXPORTS",],
             includeDirectories: _inputs.DependencyIncludeDirectories.Prepend(_inputs.IncludeRoot)
-                .Select(static path => CMakePath(path.FullName)));
+                .Select(static path => BindingCMakeProjectEmitter.QuoteArgument(path.FullName)));
         using var module = typeof(SmlibGenerationProvider).Assembly.GetManifestResourceStream("SmlibSources.cmake")!;
         using var reader = new StreamReader(module);
-        var source = CMakePath(_inputs.SourceDirectory!.Value.FullName);
+        var source = BindingCMakeProjectEmitter.QuoteArgument(_inputs.SourceDirectory!.Value.FullName);
         var buildSources = $"\nset(smlib_source {source})\n{reader.ReadToEnd()}";
         return new("CMakeLists.txt", (files, writer, token) => writer.WriteAsync(
             (BindingCMakeProjectEmitter.Render(definition, files) + buildSources).AsMemory(), token));
-    }
-
-    private static string CMakePath(string path)
-    {
-        var normalized = path.Replace('\\', '/');
-        var delimiter = "=";
-        while (normalized.Contains($"]{delimiter}]", StringComparison.Ordinal))
-        {
-            delimiter += "=";
-        }
-
-        return $"[{delimiter}[{normalized}]{delimiter}]";
     }
 
     private BindingFiniteProfileApi CreateApi()
@@ -205,18 +190,5 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
             "Unknown SMLib native failure",
             [ClearError, Destroy, CreateBox, ComputeVolume,],
             []);
-    }
-
-    private sealed class FinitePolicy : IBindingLayoutPolicy, IBindingTemplatePolicy
-    {
-        public BindingAdmission Admit(BindingLayoutDescriptor layout)
-        {
-            return BindingAdmission.Reject("No declaration layouts.");
-        }
-
-        public BindingAdmission Admit(BindingTemplateDescriptor template)
-        {
-            return BindingAdmission.Reject("No template declarations.");
-        }
     }
 }

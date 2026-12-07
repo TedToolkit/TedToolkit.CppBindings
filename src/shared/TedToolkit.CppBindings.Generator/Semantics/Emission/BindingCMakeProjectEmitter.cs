@@ -53,6 +53,25 @@ public static class BindingCMakeProjectEmitter
         return Render(definition, sourceFiles, executable: true);
     }
 
+    /// <summary>
+    /// Bracket-quotes an arbitrary value or filesystem path for safe emission in a CMake command argument.
+    /// </summary>
+    /// <param name="value">The raw argument value.</param>
+    /// <param name="normalizePathSeparators">Whether to convert backslashes to forward slashes first.</param>
+    /// <returns>The bracket-quoted CMake literal.</returns>
+    public static string QuoteArgument(string value, bool normalizePathSeparators = true)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var normalized = normalizePathSeparators ? value.Replace('\\', '/') : value;
+        var delimiter = "=";
+        while (normalized.Contains($"]{delimiter}]", StringComparison.Ordinal))
+        {
+            delimiter += "=";
+        }
+
+        return $"[{delimiter}[{normalized}]{delimiter}]";
+    }
+
     private static string Render(
         BindingCMakeProjectDefinition definition,
         IReadOnlyList<string> sourceFiles,
@@ -63,6 +82,12 @@ public static class BindingCMakeProjectEmitter
         var builder = new StringBuilder();
         _ = builder.Append("cmake_minimum_required(VERSION ").Append(definition.MinimumVersion).Append(")\n")
             .Append("project(").Append(definition.ProjectName).Append(" LANGUAGES CXX)\n\n");
+        if (definition.RecordCompilerIdentity)
+        {
+            _ = builder.Append("file(WRITE \"${CMAKE_BINARY_DIR}/compiler-identity.txt\"\n")
+                .Append("    \"${CMAKE_CXX_COMPILER_ID}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_CXX_COMPILER}\")\n\n");
+        }
+
         foreach (var package in definition.Packages.OrderBy(static value => value.Name, StringComparer.Ordinal))
         {
             ValidateFact(package.Name, nameof(definition));
