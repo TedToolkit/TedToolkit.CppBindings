@@ -8,6 +8,7 @@
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
+using static TedToolkit.CppBindings.Generator.Semantics.BindingFiniteProfileEmitter;
 using static TedToolkit.RoslynHelper.SourceComposer;
 using static TedToolkit.RoslynHelper.SourceComposer<
     TedToolkit.CppBindings.Generator.Semantics.BindingManagedExtensionComposer>;
@@ -56,13 +57,7 @@ internal sealed class BindingManagedExtensionComposer(
                  && IsSupportedConstructor(method))
                 || (method.Type is MethodModelType.NORMAL
                     && (method.ReturnType.Transport.FirstIndirection is TypeIndirectionKind.LValueReference
-                        || (method.ReturnType.IsIntrusiveHandle
-                            && method.ReturnType.Transport.Indirections.Count is 0)
-                        || (method.ReturnType.IsRecord
-                            && method.ReturnType.Transport.Indirections.Count is 0
-                            && !method.ReturnType.IsIntrusiveHandle)
-                        || (!method.ReturnType.IsRecord
-                            && method.ReturnType.Transport.Indirections.Count is 0))))
+                        || method.ReturnType.Transport.Indirections.Count is 0)))
             .ToArray();
         if (methods.Length is 0)
         {
@@ -84,14 +79,9 @@ internal sealed class BindingManagedExtensionComposer(
             }
 
             hasExtensions = true;
-            declaration.AddMember(ComposeExtension(method, recordName, ReceiverKind.Default));
-            if (!method.IsStatic && record.ObjectKind is NativeObjectKind.IntrusiveHandle)
+            foreach (var receiverKind in GetReceiverKinds(method))
             {
-                declaration.AddMember(ComposeExtension(method, recordName, ReceiverKind.BorrowedHandle));
-            }
-            else if (!method.IsStatic && method.IsConst && record.ObjectKind is NativeObjectKind.Owned)
-            {
-                declaration.AddMember(ComposeExtension(method, recordName, ReceiverKind.BorrowedOwned));
+                declaration.AddMember(ComposeExtension(method, recordName, receiverKind));
             }
         }
 
@@ -155,60 +145,23 @@ internal sealed class BindingManagedExtensionComposer(
         if (record.ObjectKind is NativeObjectKind.IntrusiveHandle)
         {
             shape.NativeParameterTypes.Add(recordName + "*");
-            var invocation = "var __result = " + Invoke(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
-            var statements = new List<string>() { invocation, };
-            statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
-            AddErrorCheck(method, statements);
+            var statements = CreateCallStatements(
+                method,
+                shape,
+                "var __result = " + Invoke(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments));
             statements.Add(
                 $"return new {profile.ManagedOwningIntrusiveHandle}<{recordName}>(__result, "
                 + $"(delegate* unmanaged[Cdecl]<{recordName}*, void>){GetNativeFunctionExpression(GetDeleteExportName())});");
             return prefix + ComposeFixedBlock(shape.Pins, statements);
         }
 
-        if (record.ObjectKind is NativeObjectKind.Owned)
-        {
-            var result = "var __result = new global::TedToolkit.CppBindings.Owned<" + recordName + ">("
-                         + $"(delegate* unmanaged[Cdecl]<{recordName}*, void>)"
-                         + GetNativeFunctionExpression(GetDeleteExportName()) + ");";
-            var invocation = InvokeVoid(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
-            var fixedStatements = new List<string>() { invocation, };
-            fixedStatements.AddRange(KeepAliveStatements(shape.ParameterOwners));
-            AddErrorCheck(method, fixedStatements);
-            var fixedBlock = ComposeFixedBlock(
-                PrependPin((recordName, "__resultPointer", "&__result.Value"), shape.Pins),
-                fixedStatements);
-            return prefix + JoinLines(
-            [
-                result,
-                "var constructed = false;",
-                "try",
-                "{",
-                Indent(fixedBlock, 4),
-                "    constructed = true;",
-                "    return __result;",
-                "}",
-                "finally",
-                "{",
-                "    if (!constructed)",
-                "    {",
-                "        global::System.GC.SuppressFinalize(__result);",
-                "    }",
-                "}",
-            ]);
-        }
-
-        var valueStatements = new List<string>()
-        {
-            $"{recordName} __result = default;",
-            $"{recordName}* __resultPointer = &__result;",
-        };
-        var valueInvocation = InvokeVoid(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
-        var valueCall = new List<string>() { valueInvocation, };
-        valueCall.AddRange(KeepAliveStatements(shape.ParameterOwners));
-        AddErrorCheck(method, valueCall);
-        valueStatements.Add(ComposeFixedBlock(shape.Pins, valueCall));
-        valueStatements.Add("return __result;");
-        return prefix + JoinLines(valueStatements);
+        var callStatements = CreateCallStatements(
+            method,
+            shape,
+            InvokeVoid(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments));
+        return prefix + (record.ObjectKind is NativeObjectKind.Owned
+            ? ComposeOwnedConstruction(recordName, GetDeleteExportName(), shape.Pins, callStatements)
+            : ComposeValueResult(recordName, shape.Pins, callStatements));
     }
 
     private Method ComposeExtension(MethodModel method, string recordName, ReceiverKind receiverKind)
@@ -247,7 +200,11 @@ internal sealed class BindingManagedExtensionComposer(
             ? $"global::TedToolkit.CppBindings.Owned<{resultName}>"
             : resultName;
         var declaration = CreateMethod(method, new DataType(returnType), shape);
-        var callStatements = CreateRecordCallStatements(method, shape, receiverKind);
+        var callStatements = CreateCallStatements(
+            method,
+            shape,
+            InvokeVoid(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments),
+            receiverKind);
         if (returnsOwnedValue)
         {
             var destructorType = resultRecord.ObjectKind is NativeObjectKind.IntrusiveHandle
@@ -257,49 +214,72 @@ internal sealed class BindingManagedExtensionComposer(
                              ?? throw new NotSupportedException(
                                  $"Method '{record.Type.CppTypeName}::{method.MethodName}' returns nontrivial "
                                  + $"'{resultRecord.Type.CppTypeName}' by value, but that type has no callable destructor.");
-            var fixedBlock = ComposeFixedBlock(
-                PrependPin((resultName, "__resultPointer", "&__result.Value"), shape.Pins),
-                callStatements);
-            declaration.AddStatement(new Custom(ErrorDeclaration(method) + JoinLines(
-            [
-                $"var __result = new global::TedToolkit.CppBindings.Owned<{resultName}>("
-                + $"(delegate* unmanaged[Cdecl]<{resultName}*, void>){GetNativeFunctionExpression(destructor.NativeExportName)});",
-                "var constructed = false;",
-                "try",
-                "{",
-                Indent(fixedBlock, 4),
-                "    constructed = true;",
-                "    return __result;",
-                "}",
-                "finally",
-                "{",
-                "    if (!constructed)",
-                "    {",
-                "        global::System.GC.SuppressFinalize(__result);",
-                "    }",
-                "}",
-            ])));
+            declaration.AddStatement(new Custom(ErrorDeclaration(method)
+                + ComposeOwnedConstruction(resultName, destructor.NativeExportName, shape.Pins, callStatements)));
             return declaration;
         }
 
-        declaration.AddStatement(new Custom(ErrorDeclaration(method) + JoinLines(
-        [
-            $"{resultName} __result = default;",
-            $"{resultName}* __resultPointer = &__result;",
-            ComposeFixedBlock(shape.Pins, callStatements),
-            "return __result;",
-        ])));
+        declaration.AddStatement(new Custom(ErrorDeclaration(method)
+            + ComposeValueResult(resultName, shape.Pins, callStatements)));
         return declaration;
     }
 
-    private List<string> CreateRecordCallStatements(
+    private string ComposeOwnedConstruction(
+        string resultName,
+        string destructorExport,
+        List<(string Type, string Name, string Expression)> pins,
+        List<string> statements)
+    {
+        var fixedBlock = ComposeFixedBlock(
+            PrependPin((resultName, "__resultPointer", "&__result.Value"), pins),
+            statements);
+        return JoinLines(
+        [
+            $"var __result = new global::TedToolkit.CppBindings.Owned<{resultName}>("
+            + $"(delegate* unmanaged[Cdecl]<{resultName}*, void>){GetNativeFunctionExpression(destructorExport)});",
+            "var constructed = false;",
+            "try",
+            "{",
+            Indent(fixedBlock, 4, trim: false),
+            "    constructed = true;",
+            "    return __result;",
+            "}",
+            "finally",
+            "{",
+            "    if (!constructed)",
+            "    {",
+            "        global::System.GC.SuppressFinalize(__result);",
+            "    }",
+            "}",
+        ]);
+    }
+
+    private static string ComposeValueResult(
+        string resultName,
+        List<(string Type, string Name, string Expression)> pins,
+        List<string> statements)
+    {
+        return JoinLines(
+        [
+            $"{resultName} __result = default;",
+            $"{resultName}* __resultPointer = &__result;",
+            ComposeFixedBlock(pins, statements),
+            "return __result;",
+        ]);
+    }
+
+    private List<string> CreateCallStatements(
         MethodModel method,
         CallShape shape,
-        ReceiverKind receiverKind)
+        string invocation,
+        ReceiverKind? receiverKind = null)
     {
-        var invocation = InvokeVoid(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
         var statements = new List<string>() { invocation, };
-        AddReceiverKeepAlive(method, receiverKind, statements);
+        if (receiverKind is { } kind)
+        {
+            AddReceiverKeepAlive(method, kind, statements);
+        }
+
         statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
         AddErrorCheck(method, statements);
         return statements;
@@ -315,12 +295,11 @@ internal sealed class BindingManagedExtensionComposer(
             new DataType($"{profile.ManagedOwningIntrusiveHandle}<{elementType}>?"),
             shape);
         shape.NativeParameterTypes.Add(elementType + "*");
-        var invocation = "var __result = "
-                         + Invoke(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
-        var statements = new List<string>() { invocation, };
-        AddReceiverKeepAlive(method, receiverKind, statements);
-        statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
-        AddErrorCheck(method, statements);
+        var statements = CreateCallStatements(
+            method,
+            shape,
+            "var __result = " + Invoke(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments),
+            receiverKind);
         statements.Add("if (__result == null)\n{\n    return null;\n}");
         statements.Add(
             $"return new {profile.ManagedOwningIntrusiveHandle}<{elementType}>(__result, "
@@ -344,11 +323,11 @@ internal sealed class BindingManagedExtensionComposer(
             method.NativeExportName,
             shape.NativeParameterTypes.Append(nativeReturnType),
             shape.NativeArguments);
-        var call = method.IsReturnVoid ? invocation : "var __result = " + invocation;
-        var statements = new List<string>() { call, };
-        AddReceiverKeepAlive(method, receiverKind, statements);
-        statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
-        AddErrorCheck(method, statements);
+        var statements = CreateCallStatements(
+            method,
+            shape,
+            method.IsReturnVoid ? invocation : "var __result = " + invocation,
+            receiverKind);
         if (!method.IsReturnVoid)
         {
             var cast = string.Equals(returnType, nativeReturnType, StringComparison.Ordinal)
@@ -375,14 +354,14 @@ internal sealed class BindingManagedExtensionComposer(
             new DescriptionText("The returned reference is borrowed from native storage. "
                                 + "The caller must preserve the native owner and obey the original C++ invalidation rules."),
         ]));
-        var invocation = "var __result = " + Invoke(
-            method.NativeExportName,
-            shape.NativeParameterTypes.Append(returnTypeName + "*"),
-            shape.NativeArguments);
-        var statements = new List<string>() { invocation, };
-        AddReceiverKeepAlive(method, receiverKind, statements);
-        statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
-        AddErrorCheck(method, statements);
+        var statements = CreateCallStatements(
+            method,
+            shape,
+            "var __result = " + Invoke(
+                method.NativeExportName,
+                shape.NativeParameterTypes.Append(returnTypeName + "*"),
+                shape.NativeArguments),
+            receiverKind);
         statements.Add("return ref *__result;");
         declaration.AddStatement(new Custom(ErrorDeclaration(method) + ComposeFixedBlock(shape.Pins, statements)));
         return declaration;
@@ -496,15 +475,14 @@ internal sealed class BindingManagedExtensionComposer(
         {
             var referencedType = parameter.Type.ManagedValueType;
             var referencedTypeName = referencedType.ToCode();
-            var referencedDataType = parameter.Type.Transport.ReferencedValueIsConst || isRecordValue
-                ? referencedType.In
-                : referencedType.Ref;
-            AddPublicParameter(shape, referencedDataType, parameterName);
             var pinvokeType = parameter.Type.CSharpPInvokeType.ToCode();
-            shape.NativeParameterTypes.Add(pinvokeType is [.., '*'] ? pinvokeType : referencedTypeName + "*");
-            var pointerName = parameterName + "Pointer";
-            shape.NativeArguments.Add(pointerName);
-            shape.Pins.Add((referencedTypeName, pointerName, "&" + parameterName));
+            AddPinnedParameter(
+                shape,
+                parameter.Type.Transport.ReferencedValueIsConst || isRecordValue ? referencedType.In : referencedType.Ref,
+                parameterName,
+                pinvokeType is [.., '*'] ? pinvokeType : referencedTypeName + "*",
+                referencedTypeName,
+                "&" + parameterName);
             return;
         }
 
@@ -514,23 +492,20 @@ internal sealed class BindingManagedExtensionComposer(
         if (firstIndirection is TypeIndirectionKind.PointerIndirection
             && publicDataType.StorageKind is not StorageKind.NONE)
         {
-            var valueTypeName = parameter.Type.ManagedValueType.ToCode();
-            AddPublicParameter(shape, publicDataType, parameterName);
-            shape.NativeParameterTypes.Add(nativeType);
-            var pointerName = parameterName + "Pointer";
-            shape.NativeArguments.Add(pointerName);
-            shape.Pins.Add((valueTypeName, pointerName, "&" + parameterName));
+            AddPinnedParameter(
+                shape,
+                publicDataType,
+                parameterName,
+                nativeType,
+                parameter.Type.ManagedValueType.ToCode(),
+                "&" + parameterName);
             return;
         }
 
         if (firstIndirection is TypeIndirectionKind.PointerIndirection
             && publicType is "global::System.ReadOnlySpan<byte>")
         {
-            AddPublicParameter(shape, publicDataType, parameterName);
-            shape.NativeParameterTypes.Add(nativeType);
-            var pointerName = parameterName + "Pointer";
-            shape.NativeArguments.Add(pointerName);
-            shape.Pins.Add(("byte", pointerName, parameterName));
+            AddPinnedParameter(shape, publicDataType, parameterName, nativeType, "byte", parameterName);
             return;
         }
 
@@ -539,6 +514,21 @@ internal sealed class BindingManagedExtensionComposer(
         shape.NativeArguments.Add(string.Equals(publicType, nativeType, StringComparison.Ordinal)
             ? parameterName
             : $"({nativeType}){parameterName}");
+    }
+
+    private static void AddPinnedParameter(
+        CallShape shape,
+        DataType publicDataType,
+        string parameterName,
+        string nativeType,
+        string pinType,
+        string pinExpression)
+    {
+        AddPublicParameter(shape, publicDataType, parameterName);
+        shape.NativeParameterTypes.Add(nativeType);
+        var pointerName = parameterName + "Pointer";
+        shape.NativeArguments.Add(pointerName);
+        shape.Pins.Add((pinType, pointerName, pinExpression));
     }
 
     private void PreserveDistinctOverloadSignatures(IEnumerable<MethodModel> methods)
@@ -649,18 +639,28 @@ internal sealed class BindingManagedExtensionComposer(
         return conflictsWithInstance ? method.MethodName + "_1" : method.MethodName;
     }
 
-    private IEnumerable<CallShape> GetInstanceCallShapes(MethodModel method)
+    private IEnumerable<ReceiverKind> GetReceiverKinds(MethodModel method)
     {
-        var recordName = record.Type.CSharpTypeName;
-        yield return CreateCallShape(method, recordName, ReceiverKind.Default);
+        yield return ReceiverKind.Default;
+        if (method.IsStatic)
+        {
+            yield break;
+        }
+
         if (record.ObjectKind is NativeObjectKind.IntrusiveHandle)
         {
-            yield return CreateCallShape(method, recordName, ReceiverKind.BorrowedHandle);
+            yield return ReceiverKind.BorrowedHandle;
         }
         else if (method.IsConst && record.ObjectKind is NativeObjectKind.Owned)
         {
-            yield return CreateCallShape(method, recordName, ReceiverKind.BorrowedOwned);
+            yield return ReceiverKind.BorrowedOwned;
         }
+    }
+
+    private IEnumerable<CallShape> GetInstanceCallShapes(MethodModel method)
+    {
+        var recordName = record.Type.CSharpTypeName;
+        return GetReceiverKinds(method).Select(receiverKind => CreateCallShape(method, recordName, receiverKind));
     }
 
     private static void AddErrorTransport(MethodModel method, CallShape shape)
@@ -754,23 +754,13 @@ internal sealed class BindingManagedExtensionComposer(
         return $"global::{profile.CSharpNamespace}.NativeApi.GetFunction({index})";
     }
 
-    private static string Invoke(
-        string exportName,
-        IEnumerable<string> nativeParameterTypes,
-        IEnumerable<string> nativeArguments,
-        Func<string, string>? resolveExport = null)
-    {
-        var target = resolveExport?.Invoke(exportName) ?? exportName;
-        return "((delegate* unmanaged[Cdecl]<" + string.Join(", ", nativeParameterTypes) + ">)"
-               + target + ")(" + string.Join(", ", nativeArguments) + ");";
-    }
-
     private string Invoke(
         string exportName,
         IEnumerable<string> nativeParameterTypes,
         IEnumerable<string> nativeArguments)
     {
-        return Invoke(exportName, nativeParameterTypes, nativeArguments, GetNativeFunctionExpression);
+        return "((delegate* unmanaged[Cdecl]<" + string.Join(", ", nativeParameterTypes) + ">)"
+               + GetNativeFunctionExpression(exportName) + ")(" + string.Join(", ", nativeArguments) + ");";
     }
 
     private string InvokeVoid(
@@ -779,17 +769,6 @@ internal sealed class BindingManagedExtensionComposer(
         IEnumerable<string> nativeArguments)
     {
         return Invoke(exportName, nativeParameterTypes.Append("void"), nativeArguments);
-    }
-
-    private static string ComposeFixedBlock(
-        IReadOnlyList<(string Type, string Name, string Expression)> pins,
-        IEnumerable<string> statements)
-    {
-        var lines = pins.Select(static pin => $"fixed ({pin.Type}* {pin.Name} = {pin.Expression})")
-            .Append("{")
-            .Concat(statements.Select(static statement => Indent(statement, 4)))
-            .Append("}");
-        return JoinLines(lines);
     }
 
     private static List<(string Type, string Name, string Expression)> PrependPin(
@@ -840,17 +819,6 @@ internal sealed class BindingManagedExtensionComposer(
 
         path = [];
         return false;
-    }
-
-    private static string JoinLines(IEnumerable<string> lines)
-    {
-        return string.Join("\n", lines);
-    }
-
-    private static string Indent(string value, int spaces)
-    {
-        var indentation = new string(' ', spaces);
-        return indentation + value.Replace("\n", "\n" + indentation, StringComparison.Ordinal);
     }
 
     private enum ReceiverKind

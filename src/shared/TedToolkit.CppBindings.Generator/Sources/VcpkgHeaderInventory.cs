@@ -312,8 +312,17 @@ public static partial class VcpkgHeaderInventory
         return match.Success ? match.Groups["value"].Value.Trim() : null;
     }
 
-    private static string GetDisposition(string header, HashSet<string> roots, HashSet<string> reachable)
+    /// <summary>
+    /// Classifies an installed header by its reachability from the finite profile roots.
+    /// </summary>
+    /// <param name="header">The include-relative header path.</param>
+    /// <param name="roots">The profile root headers.</param>
+    /// <param name="reachable">All headers reachable from <paramref name="roots"/>.</param>
+    /// <returns>The header disposition string.</returns>
+    public static string GetDisposition(string header, IReadOnlySet<string> roots, IReadOnlySet<string> reachable)
     {
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(reachable);
         if (roots.Contains(header))
         {
             return "profile-root";

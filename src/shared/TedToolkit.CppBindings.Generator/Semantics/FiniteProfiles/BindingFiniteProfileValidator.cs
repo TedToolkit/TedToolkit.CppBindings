@@ -44,7 +44,6 @@ internal static class BindingFiniteProfileValidator
 
         foreach (var status in api.Statuses)
         {
-            ArgumentNullException.ThrowIfNull(status);
             RequireIdentifier(status.Name, nameof(status.Name));
             RequireNonEmpty(status.Members, $"{status.Name}.Members");
             foreach (var member in status.Members)
@@ -58,7 +57,6 @@ internal static class BindingFiniteProfileValidator
         EnsureUnique(api.Statuses.Select(static value => value.Name), "status type");
         foreach (var value in api.ValueTypes)
         {
-            ArgumentNullException.ThrowIfNull(value);
             RequireIdentifier(value.Name, nameof(value.Name));
             RequireIdentifier(value.NativeName, nameof(value.NativeName));
             RequirePositive(value.Size, nameof(value.Size));
@@ -66,7 +64,6 @@ internal static class BindingFiniteProfileValidator
             RequireNonEmpty(value.Fields, $"{value.Name}.Fields");
             foreach (var field in value.Fields)
             {
-                ArgumentNullException.ThrowIfNull(field);
                 RequireText(field.Type, $"{value.Name}.Fields.Type");
                 RequireIdentifier(field.Name, $"{value.Name}.Fields.Name");
             }
@@ -77,7 +74,6 @@ internal static class BindingFiniteProfileValidator
         EnsureUnique(api.ValueTypes.Select(static value => value.Name), "value type");
         foreach (var owner in api.Owners)
         {
-            ArgumentNullException.ThrowIfNull(owner);
             RequireIdentifier(owner.Name, nameof(owner.Name));
             RequireIdentifier(owner.NativeName, nameof(owner.NativeName));
             RequirePositive(owner.Size, nameof(owner.Size));
@@ -88,7 +84,6 @@ internal static class BindingFiniteProfileValidator
         EnsureUnique(api.Owners.Select(static value => value.Name), "owner");
         foreach (var result in api.OwnedResults)
         {
-            ArgumentNullException.ThrowIfNull(result);
             RequireIdentifier(result.Name, nameof(result.Name));
             RequireReference(api.Statuses, result.StatusName, static value => value.Name, "status");
             RequireReference(api.Owners, result.OwnerName, static value => value.Name, "owner");
@@ -99,12 +94,10 @@ internal static class BindingFiniteProfileValidator
         EnsureUnique(api.OwnedResults.Select(static value => value.Name), "owned result");
         foreach (var result in api.CompositeResults)
         {
-            ArgumentNullException.ThrowIfNull(result);
             RequireIdentifier(result.Name, nameof(result.Name));
             RequireNonEmpty(result.Fields, $"{result.Name}.Fields");
             foreach (var field in result.Fields)
             {
-                ArgumentNullException.ThrowIfNull(field);
                 RequireText(field.NativeType, $"{result.Name}.Fields.NativeType");
                 RequireText(field.ManagedType, $"{result.Name}.Fields.ManagedType");
                 RequireIdentifier(field.Name, $"{result.Name}.Fields.Name");
@@ -114,10 +107,10 @@ internal static class BindingFiniteProfileValidator
 
             EnsureUnique(result.Fields.Select(static field => field.Name), $"{result.Name} field");
 
-            RequireCollection(result.ComputedProperties ?? [], $"{result.Name}.ComputedProperties");
-            foreach (var property in result.ComputedProperties ?? [])
+            var computedProperties = result.ComputedProperties ?? [];
+            RequireCollection(computedProperties, $"{result.Name}.ComputedProperties");
+            foreach (var property in computedProperties)
             {
-                ArgumentNullException.ThrowIfNull(property);
                 RequireText(property.Type, $"{result.Name}.ComputedProperties.Type");
                 RequireIdentifier(property.Name, $"{result.Name}.ComputedProperties.Name");
                 RequireText(property.Expression, $"{result.Name}.ComputedProperties.Expression");
@@ -174,7 +167,6 @@ internal static class BindingFiniteProfileValidator
 
     private static void ValidateOperation(BindingFiniteProfileApi api, BindingFiniteOperationDefinition operation)
     {
-        ArgumentNullException.ThrowIfNull(operation);
         RequireIdentifier(operation.NativeExport, nameof(operation.NativeExport));
         if (operation is not BindingFreeFunctionDefinition)
         {
@@ -269,10 +261,7 @@ internal static class BindingFiniteProfileValidator
                     RequireText(buffer.ElementType, nameof(buffer.ElementType));
                     RequireText(buffer.NativeElementType, nameof(buffer.NativeElementType));
                     RequireIdentifier(buffer.CountName, nameof(buffer.CountName));
-                    if (buffer.PointerName is not null)
-                    {
-                        RequireIdentifier(buffer.PointerName, nameof(buffer.PointerName));
-                    }
+                    RequireOptionalIdentifier(buffer.PointerName, nameof(buffer.PointerName));
 
                     if (!meshResult.Fields.Any(field => field.Name == buffer.PropertyName
                                                         && field.ManagedType == buffer.ElementType + "[]"))
@@ -348,17 +337,12 @@ internal static class BindingFiniteProfileValidator
 
     private static void ValidateBuffer(BindingBufferDefinition buffer)
     {
-        ArgumentNullException.ThrowIfNull(buffer);
         RequireIdentifier(buffer.Name, nameof(buffer.Name));
         RequireText(buffer.ElementType, nameof(buffer.ElementType));
         RequireText(buffer.NativeElementType, nameof(buffer.NativeElementType));
         RequirePositive(buffer.ElementsPerItem, nameof(buffer.ElementsPerItem));
         RequireText(buffer.LengthError, nameof(buffer.LengthError));
-        if (buffer.PointerName is not null)
-        {
-            RequireIdentifier(buffer.PointerName, nameof(buffer.PointerName));
-        }
-
+        RequireOptionalIdentifier(buffer.PointerName, nameof(buffer.PointerName));
         if (!buffer.RequiresIndicesBelowFirstBufferItemCount)
         {
             return;
@@ -389,6 +373,16 @@ internal static class BindingFiniteProfileValidator
             BindingTwoPhaseOperationDefinition value => value.ContainingType + "." + value.MethodName,
             _ => throw new ArgumentException($"Unsupported finite operation '{operation.GetType().Name}'."),
         };
+    }
+
+    private static void RequireOptionalIdentifier(string? value, string name)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        RequireIdentifier(value, name);
     }
 
     private static T RequireReference<T>(

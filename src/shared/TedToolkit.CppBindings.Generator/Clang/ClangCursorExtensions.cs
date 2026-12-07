@@ -200,8 +200,19 @@ public static class ClangCursorExtensions
         var parentKind = clang.getCursorSemanticParent(cursor).kind;
         return parentKind is CXCursorKind.CXCursor_TranslationUnit or CXCursorKind.CXCursor_Namespace
                && !string.IsNullOrWhiteSpace(name)
-               && !typeSpelling.Contains("(unnamed", StringComparison.Ordinal)
-               && !typeSpelling.Contains("(anonymous", StringComparison.Ordinal);
+               && !IsAnonymousTypeName(typeSpelling);
+    }
+
+    /// <summary>
+    /// Returns whether a Clang type spelling describes an unnamed or anonymous declaration.
+    /// </summary>
+    /// <param name="cppTypeName">The C++ type spelling.</param>
+    /// <returns><see langword="true"/> when the spelling contains an unnamed or anonymous marker.</returns>
+    public static bool IsAnonymousTypeName(string cppTypeName)
+    {
+        ArgumentNullException.ThrowIfNull(cppTypeName);
+        return cppTypeName.Contains("(unnamed", StringComparison.Ordinal)
+               || cppTypeName.Contains("(anonymous", StringComparison.Ordinal);
     }
 
     /// <summary>

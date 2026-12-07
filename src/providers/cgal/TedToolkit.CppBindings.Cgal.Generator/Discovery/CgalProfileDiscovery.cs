@@ -111,7 +111,7 @@ internal static partial class CgalProfileDiscovery
         {
             Sources = Array.AsReadOnly(installed.Select(header => new CgalSourceDisposition(
                 header,
-                GetSourceDisposition(header, roots, reachable)))
+                VcpkgHeaderInventory.GetDisposition(header, roots, reachable)))
                 .ToArray()),
             SourceDeclarations = Array.AsReadOnly(sourceDeclarations),
             Candidates = Array.AsReadOnly(candidates),
@@ -121,19 +121,6 @@ internal static partial class CgalProfileDiscovery
             NativeArtifacts = CgalSemanticCatalog.CreateNativeArtifacts(admitted),
             Toolchain = toolchain,
         };
-    }
-
-    private static string GetSourceDisposition(
-        string header,
-        HashSet<string> roots,
-        HashSet<string> reachable)
-    {
-        if (roots.Contains(header))
-        {
-            return "profile-root";
-        }
-
-        return reachable.Contains(header) ? "reachable-dependency" : "not-reachable-from-finite-profile";
     }
 
     private static void ValidateProfile(CgalProfileManifest profile)

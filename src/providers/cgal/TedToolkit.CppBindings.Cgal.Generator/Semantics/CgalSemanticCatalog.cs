@@ -20,53 +20,41 @@ internal static class CgalSemanticCatalog
 {
     private const string Namespace = "TedToolkit::CppBindings::Cgal";
 
+    private const string Point2Header = "CGAL/Point_2.h";
+
+    private const string Point3Header = "CGAL/Point_3.h";
+
+    private const string Segment2Header = "CGAL/Segment_2.h";
+
     private static readonly Dictionary<string, DeclarationSpec> Specs = new(StringComparer.Ordinal)
     {
-        ["point-2"] = new("Point_2", null, "Kernel::Point_2", "CGAL/Point_2.h"),
-        ["point-2-cartesian"] = new(
-            "Point_2.Cartesian", "Cgal_Point2_Cartesian", "Kernel::Point_2::cartesian(int) const", "CGAL/Point_2.h"),
-        ["point-2-constructor"] = new(
-            "Point_2.Create", "Cgal_Point2_Create", "Kernel::Point_2(double,double)", "CGAL/Point_2.h"),
-        ["point-2-x"] = new("Point_2.X", "Cgal_Point2_X", "Kernel::Point_2::x() const", "CGAL/Point_2.h"),
-        ["point-2-y"] = new("Point_2.Y", "Cgal_Point2_Y", "Kernel::Point_2::y() const", "CGAL/Point_2.h"),
-        ["point-3"] = new("Point_3", null, "Kernel::Point_3", "CGAL/Point_3.h"),
-        ["point-3-cartesian"] = new(
-            "Point_3.Cartesian", "Cgal_Point3_Cartesian", "Kernel::Point_3::cartesian(int) const", "CGAL/Point_3.h"),
-        ["point-3-constructor"] = new(
-            "Point_3.Create", "Cgal_Point3_Create", "Kernel::Point_3(double,double,double)", "CGAL/Point_3.h"),
-        ["point-3-x"] = new("Point_3.X", "Cgal_Point3_X", "Kernel::Point_3::x() const", "CGAL/Point_3.h"),
-        ["point-3-y"] = new("Point_3.Y", "Cgal_Point3_Y", "Kernel::Point_3::y() const", "CGAL/Point_3.h"),
-        ["point-3-z"] = new("Point_3.Z", "Cgal_Point3_Z", "Kernel::Point_3::z() const", "CGAL/Point_3.h"),
-        ["segment-2"] = new("Segment_2", null, "Kernel::Segment_2", "CGAL/Segment_2.h"),
+        ["point-2"] = new("Point_2", null, "Kernel::Point_2", Point2Header),
+        ["point-2-cartesian"] = new("Point_2.Cartesian", "Cgal_Point2_Cartesian", "Kernel::Point_2::cartesian(int) const", Point2Header),
+        ["point-2-constructor"] = new("Point_2.Create", "Cgal_Point2_Create", "Kernel::Point_2(double,double)", Point2Header),
+        ["point-2-x"] = new("Point_2.X", "Cgal_Point2_X", "Kernel::Point_2::x() const", Point2Header),
+        ["point-2-y"] = new("Point_2.Y", "Cgal_Point2_Y", "Kernel::Point_2::y() const", Point2Header),
+        ["point-3"] = new("Point_3", null, "Kernel::Point_3", Point3Header),
+        ["point-3-cartesian"] = new("Point_3.Cartesian", "Cgal_Point3_Cartesian", "Kernel::Point_3::cartesian(int) const", Point3Header),
+        ["point-3-constructor"] = new("Point_3.Create", "Cgal_Point3_Create", "Kernel::Point_3(double,double,double)", Point3Header),
+        ["point-3-x"] = new("Point_3.X", "Cgal_Point3_X", "Kernel::Point_3::x() const", Point3Header),
+        ["point-3-y"] = new("Point_3.Y", "Cgal_Point3_Y", "Kernel::Point_3::y() const", Point3Header),
+        ["point-3-z"] = new("Point_3.Z", "Cgal_Point3_Z", "Kernel::Point_3::z() const", Point3Header),
+        ["segment-2"] = new("Segment_2", null, "Kernel::Segment_2", Segment2Header),
         ["segment-2-constructor"] = new(
-            "Segment_2.Create",
-            "Cgal_Segment2_Create",
-            "Kernel::Segment_2(Kernel::Point_2,Kernel::Point_2)",
-            "CGAL/Segment_2.h"),
-        ["segment-2-source"] = new(
-            "Segment_2.Source", "Cgal_Segment2_Source", "Kernel::Segment_2::source() const", "CGAL/Segment_2.h"),
-        ["segment-2-target"] = new(
-            "Segment_2.Target", "Cgal_Segment2_Target", "Kernel::Segment_2::target() const", "CGAL/Segment_2.h"),
+            "Segment_2.Create", "Cgal_Segment2_Create", "Kernel::Segment_2(Kernel::Point_2,Kernel::Point_2)", Segment2Header),
+        ["segment-2-source"] = new("Segment_2.Source", "Cgal_Segment2_Source", "Kernel::Segment_2::source() const", Segment2Header),
+        ["segment-2-target"] = new("Segment_2.Target", "Cgal_Segment2_Target", "Kernel::Segment_2::target() const", Segment2Header),
         ["segment-2-squared-length"] = new(
-            "Segment_2.SquaredLength",
-            "Cgal_Segment2_SquaredLength",
-            "Kernel::Segment_2::squared_length() const",
-            "CGAL/Segment_2.h"),
+            "Segment_2.SquaredLength", "Cgal_Segment2_SquaredLength", "Kernel::Segment_2::squared_length() const", Segment2Header),
         ["squared-distance-2"] = new(
-            "Kernel_API.SquaredDistance(Point_2,Point_2)",
-            "Cgal_Point2_SquaredDistance",
-            "CGAL::squared_distance(Kernel::Point_2,Kernel::Point_2)",
-            "CGAL/squared_distance_2.h"),
+            "Kernel_API.SquaredDistance(Point_2,Point_2)", "Cgal_Point2_SquaredDistance",
+            "CGAL::squared_distance(Kernel::Point_2,Kernel::Point_2)", "CGAL/squared_distance_2.h"),
         ["squared-distance-3"] = new(
-            "Kernel_API.SquaredDistance(Point_3,Point_3)",
-            "Cgal_Point3_SquaredDistance",
-            "CGAL::squared_distance(Kernel::Point_3,Kernel::Point_3)",
-            "CGAL/squared_distance_3.h"),
+            "Kernel_API.SquaredDistance(Point_3,Point_3)", "Cgal_Point3_SquaredDistance",
+            "CGAL::squared_distance(Kernel::Point_3,Kernel::Point_3)", "CGAL/squared_distance_3.h"),
         ["intersection-segment-2"] = new(
-            "Kernel_API.Intersect",
-            "Cgal_Segment2_Intersection",
-            "CGAL::intersection(Kernel::Segment_2,Kernel::Segment_2)",
-            "CGAL/intersections.h"),
+            "Kernel_API.Intersect", "Cgal_Segment2_Intersection",
+            "CGAL::intersection(Kernel::Segment_2,Kernel::Segment_2)", "CGAL/intersections.h"),
     };
 
     private static readonly (string Id, string Probe)[] CompilerProbes =
@@ -433,19 +421,7 @@ internal static class CgalSemanticCatalog
 
     private static MethodModel Constructor(string export, IReadOnlyList<ParameterModel> parameters)
     {
-        return new()
-        {
-            DescriptionItems = [],
-            ReturnTypeDescriptionItems = [],
-            NativeExportName = export,
-            NoExceptions = true,
-            IsConst = false,
-            IsStatic = false,
-            ReturnType = Scalar("void"),
-            MethodName = "Create",
-            Type = MethodModelType.NEW,
-            Parameters = parameters,
-        };
+        return Method("Create", export, Scalar("void"), isStatic: false, parameters, MethodModelType.NEW, noExceptions: true);
     }
 
     private static MethodModel Method(
@@ -453,19 +429,21 @@ internal static class CgalSemanticCatalog
         string export,
         TypeModel result,
         bool isStatic,
-        IReadOnlyList<ParameterModel> parameters)
+        IReadOnlyList<ParameterModel> parameters,
+        MethodModelType type = MethodModelType.NORMAL,
+        bool noExceptions = false)
     {
         return new()
         {
             DescriptionItems = [],
             ReturnTypeDescriptionItems = [],
             NativeExportName = export,
-            NoExceptions = false,
-            IsConst = !isStatic,
+            NoExceptions = noExceptions,
+            IsConst = type is MethodModelType.NORMAL && !isStatic,
             IsStatic = isStatic,
             ReturnType = result,
             MethodName = name,
-            Type = MethodModelType.NORMAL,
+            Type = type,
             Parameters = parameters,
         };
     }

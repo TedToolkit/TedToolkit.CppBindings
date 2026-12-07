@@ -73,7 +73,7 @@ public sealed class ClangRecordModelBuilder
             return _recordNames.Values.Where(static record =>
                 (record.IsPubliclyAccessible || record.IsRequiredDependency)
                 && record.IsClosedTemplateSpecialization
-                && !IsAnonymousTypeName(record.Type.CppTypeName));
+                && !ClangCursorExtensions.IsAnonymousTypeName(record.Type.CppTypeName));
         }
     }
 
@@ -379,8 +379,8 @@ public sealed class ClangRecordModelBuilder
     {
         var addingType = type.CanonicalType.GetAddingType()?.CanonicalType;
         if (addingType is null
-            || IsAnonymousTypeName(type.CanonicalType.AsString)
-            || IsAnonymousTypeName(addingType.AsString)
+            || ClangCursorExtensions.IsAnonymousTypeName(type.CanonicalType.AsString)
+            || ClangCursorExtensions.IsAnonymousTypeName(addingType.AsString)
             || !ClangTypeExtensions.IsSupportedBuiltinKind(addingType.Kind))
         {
             return false;
@@ -502,7 +502,7 @@ public sealed class ClangRecordModelBuilder
     private static bool IsPubliclyAccessible(EnumDecl declaration)
     {
         return !string.IsNullOrWhiteSpace(declaration.Name)
-            && !IsAnonymousTypeName(declaration.TypeForDecl.AsString)
+            && !ClangCursorExtensions.IsAnonymousTypeName(declaration.TypeForDecl.AsString)
             && declaration.Handle.HasPublicAccessChain();
     }
 
@@ -518,11 +518,5 @@ public sealed class ClangRecordModelBuilder
             || record.Bases.Any(baseSpecifier =>
                 baseSpecifier.Type.AsCXXRecordDecl is { } baseRecord
                 && DerivesFromType(baseRecord, rootCppTypeName, visited));
-    }
-
-    private static bool IsAnonymousTypeName(string cppTypeName)
-    {
-        return cppTypeName.Contains("(unnamed", StringComparison.Ordinal)
-               || cppTypeName.Contains("(anonymous", StringComparison.Ordinal);
     }
 }

@@ -129,20 +129,14 @@ public static class BindingFiniteProfileEmitter
                 .Append(ToCamelCase(buffer.Name)).Append("Count");
         }
 
-        _ = builder.Append(",\n    NativeError* error) noexcept\n{\n");
         if (operation.OwnedResultName is not null)
         {
-            _ = builder.Append("    return Guard<").Append(operation.NativeReturnType).Append(">(error, ")
-                .Append(operation.NativeFailureExpression).Append(", [&]()\n    {\n")
-                .Append(Indent(operation.NativeBody, 8)).Append("\n    });\n");
+            AppendNativeGuardedReturn(builder, operation.NativeReturnType, operation.NativeFailureExpression, operation.NativeBody);
         }
         else
         {
-            _ = builder.Append("    Guard<int>(error, 0, [&]()\n    {\n")
-                .Append(Indent(operation.NativeBody, 8)).Append("\n        return 1;\n    });\n");
+            AppendNativeGuardedVoidBody(builder, operation.NativeBody);
         }
-
-        _ = builder.Append("}\n\n");
     }
 
     private static void AppendNativeCompositeOperation(
@@ -178,9 +172,7 @@ public static class BindingFiniteProfileEmitter
     {
         AppendNativeOperationHeader(
             builder, api, operation.NativeExport, operation.NativeReturnType, null, operation.Owners, operation.Values);
-        _ = builder.Append(",\n    NativeError* error) noexcept\n{\n    return Guard<")
-            .Append(operation.NativeReturnType).Append(">(error, ").Append(operation.NativeFailureExpression)
-            .Append(", [&]()\n    {\n").Append(Indent(operation.NativeBody, 8)).Append("\n    });\n}\n\n");
+        AppendNativeGuardedReturn(builder, operation.NativeReturnType, operation.NativeFailureExpression, operation.NativeBody);
     }
 
     private static void AppendNativeFreeFunction(
@@ -302,6 +294,17 @@ public static class BindingFiniteProfileEmitter
         _ = builder.AppendJoin(",\n    ", parameters);
     }
 
+    private static void AppendNativeGuardedReturn(
+        StringBuilder builder,
+        string returnType,
+        string failureExpression,
+        string body)
+    {
+        _ = builder.Append(",\n    NativeError* error) noexcept\n{\n    return Guard<")
+            .Append(returnType).Append(">(error, ").Append(failureExpression)
+            .Append(", [&]()\n    {\n").Append(Indent(body, 8)).Append("\n    });\n}\n\n");
+    }
+
     private static void AppendNativeGuardedVoidBody(StringBuilder builder, string body)
     {
         _ = builder.Append(",\n    NativeError* error) noexcept\n{\n    Guard<int>(error, 0, [&]()\n    {\n")
@@ -376,6 +379,52 @@ public static class BindingFiniteProfileEmitter
     internal static string ToCamelCase(string value)
     {
         return char.ToLowerInvariant(value[0]) + value[1..];
+    }
+
+    /// <summary>
+    /// Resolves the managed containing type name for an operation not emitted directly on an owner struct.
+    /// </summary>
+    /// <param name="operation">The finite operation definition.</param>
+    /// <returns>The containing static class name.</returns>
+    /// <exception cref="InvalidOperationException"><paramref name="operation"/> is emitted on its owner type.</exception>
+    internal static string GetContainingType(BindingFiniteOperationDefinition operation)
+    {
+        return operation switch
+        {
+            BindingCompositeOperationDefinition value => value.ContainingType,
+            BindingOwnedOperationDefinition value => value.ContainingType,
+            BindingScalarOperationDefinition value => value.ContainingType,
+            BindingFreeFunctionDefinition value => value.ContainingType,
+            BindingTwoPhaseOperationDefinition value => value.ContainingType,
+            _ => throw new InvalidOperationException("A buffer owner operation is emitted on its owner type."),
+        };
+    }
+
+    /// <summary>
+    /// Composes one C# <see langword="fixed"/> statement block wrapping <paramref name="statements"/>.
+    /// </summary>
+    /// <param name="pins">The pointer pins to declare.</param>
+    /// <param name="statements">The body statements.</param>
+    /// <returns>The formatted block.</returns>
+    internal static string ComposeFixedBlock(
+        IReadOnlyList<(string Type, string Name, string Expression)> pins,
+        IEnumerable<string> statements)
+    {
+        var lines = pins.Select(static pin => "fixed (" + pin.Type + "* " + pin.Name + " = " + pin.Expression + ")")
+            .Append("{")
+            .Concat(statements.Select(static statement => Indent(statement, 4, trim: false)))
+            .Append("}");
+        return JoinLines(lines);
+    }
+
+    /// <summary>
+    /// Joins lines with Unix line endings.
+    /// </summary>
+    /// <param name="lines">The lines to join.</param>
+    /// <returns>The joined text.</returns>
+    internal static string JoinLines(IEnumerable<string> lines)
+    {
+        return string.Join("\n", lines);
     }
 
     /// <summary>
