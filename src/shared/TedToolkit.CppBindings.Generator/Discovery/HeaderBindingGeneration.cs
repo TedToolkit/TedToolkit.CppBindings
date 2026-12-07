@@ -27,8 +27,7 @@ internal static class HeaderBindingGeneration
     /// <returns>The paired managed and native generation plan.</returns>
     internal static GenerationPlan CreatePlan(GenerationOptions options, in CancellationToken cancellationToken)
     {
-        var policy = new HeaderLayoutPolicy();
-        var engine = new BindingSemanticEngine([], policy, policy, []);
+        var engine = BindingSemanticProfiles.CreateFinite(admitAllLayouts: false);
         var model = new BindingProviderModel(
             [], [], CreateEmissionProfile(options.CSharpNamespace, options.IsInternal, "TedToolkit_Header_"),
             [], [], [], HeaderGroup, HeaderGroup,
@@ -224,18 +223,5 @@ internal static class HeaderBindingGeneration
     {
         return "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
-    }
-
-    private sealed class HeaderLayoutPolicy : IBindingLayoutPolicy, IBindingTemplatePolicy
-    {
-        public BindingAdmission Admit(BindingLayoutDescriptor layout)
-        {
-            return BindingAdmission.Reject("The layout was not proved by shared header discovery.");
-        }
-
-        public BindingAdmission Admit(BindingTemplateDescriptor template)
-        {
-            return BindingAdmission.Reject("The template was not projected by a semantic provider.");
-        }
     }
 }

@@ -146,6 +146,11 @@ public sealed class BindingCMakeProjectDefinition
     /// </summary>
     public string MinimumVersion { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether to emit a <c>compiler-identity.txt</c> probe file during CMake configuration.
+    /// </summary>
+    public bool RecordCompilerIdentity { get; init; }
+
     private static System.Collections.ObjectModel.ReadOnlyCollection<T> Snapshot<T>(
         IEnumerable<T> values,
         string paramName)

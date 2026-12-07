@@ -13,18 +13,17 @@ using ClangSharp.Interop;
 
 using Microsoft.Extensions.Options;
 
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.CppBindings.Generator.Semantics;
 using TedToolkit.CppBindings.Occt.Generator.Generators;
 using TedToolkit.CppBindings.Occt.Generator.Services;
-using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
-using TedToolkit.CppBindings.Occt.Generator.Services.Rules;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Services.RecordModelManagerTests;
 
 /// <summary>
-/// Verifies <see cref="RecordModelManager.Add(ClangSharp.CXXRecordDecl)"/>.
+/// Verifies <see cref="ClangRecordModelBuilder.Add(ClangSharp.CXXRecordDecl)"/>.
 /// </summary>
 internal sealed class AddTest
 {
@@ -48,17 +47,17 @@ internal sealed class AddTest
             await File.WriteAllTextAsync(header, "#include \"../sdk/public.h\"\nstruct Target { InternalSdkType Field; };")
                 .ConfigureAwait(false);
             using var unit = ParseTranslationUnit($"#include \"{header.Replace('\\', '/')}\"\n");
-            var manager = new RecordModelManager(
-                Microsoft.Extensions.Options.Options.Create(new OcctGenerationOptions()
-                {
-                    DeclOptions = [],
-                    CSharpFolder = root,
-                    CppFolder = root,
-                    RuntimeIdentifier = "osx-arm64",
-                }),
-                new Resolver([]),
-                new FakeVcpkgDefaultTripletResolver(),
-                new FakeVcpkgEnvironment(occt.FullName));
+            var manager = new ClangRecordModelBuilder(
+                new ClangTypeResolver([]),
+                OcctClangPolicy.CreateRecordPolicy(
+                    new OcctGenerationOptions()
+                    {
+                        DeclOptions = [],
+                        CSharpFolder = root,
+                        CppFolder = root,
+                        RuntimeIdentifier = "osx-arm64",
+                    },
+                    () => occt.FullName));
             var model = manager.Add(unit.TranslationUnitDecl.CursorChildren.OfType<CXXRecordDecl>()
                 .Single(static record => record.Name == "Target"));
 
@@ -137,6 +136,77 @@ internal sealed class AddTest
             .MethodModels.Select(static method => method.MethodName)).Contains("Write");
         await Assert.That(manager.RecordModels.Single(static record => record.Type.CppTypeName == "std::ostream")
             .IsPubliclyAccessible).IsTrue();
+    }
+
+    /// <summary>
+    /// Verifies MSVC STL iterator-debug typedefs such as <c>std::_Container_base</c> and
+    /// <c>std::_Iterator_base</c> are preserved in generated C++ wrappers instead of desugaring
+    /// to <c>_Container_base0</c>/<c>_Iterator_base0</c>, while direct <c>_Container_base0</c>
+    /// parameters remain untouched.
+    /// </summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Test]
+    public async Task Should_preserve_msvc_container_and_iterator_base_typedefs_in_native_wrappers_Async()
+    {
+        using var translationUnit = ParseTranslationUnit("""
+            namespace std
+            {
+                struct _Container_base0
+                {
+                    int Unused;
+                };
+                using _Container_base = _Container_base0;
+
+                struct _Iterator_base0
+                {
+                    int Unused;
+                };
+                using _Iterator_base = _Iterator_base0;
+
+                struct _Fake_proxy_ptr_impl
+                {
+                    int Unused;
+                    void _Bind(_Container_base0* ptr) noexcept;
+                };
+
+                template<typename _MyString>
+                struct _String_const_iterator
+                {
+                    const char* _Ptr;
+                    _String_const_iterator(const char* _Parg, const _Container_base* _Pstring) noexcept;
+                    void _Adopt(const _Iterator_base* _Other) noexcept;
+                };
+            }
+
+            template struct std::_String_const_iterator<int>;
+            """);
+
+        var stdNamespace = translationUnit.TranslationUnitDecl.CursorChildren
+            .OfType<NamespaceDecl>()
+            .Single(static ns => ns.Name == "std");
+        var iteratorRecord = translationUnit.TranslationUnitDecl.CursorChildren
+            .OfType<ClassTemplateSpecializationDecl>()
+            .Single();
+        var fakeProxyRecord = stdNamespace.CursorChildren
+            .OfType<CXXRecordDecl>()
+            .Single(static record => record.Name == "_Fake_proxy_ptr_impl");
+
+        var manager = CreateManager();
+        var iteratorModel = manager.Add(iteratorRecord);
+        var fakeProxyModel = manager.Add(fakeProxyRecord);
+        iteratorModel.ObjectKind = NativeObjectKind.Value;
+        fakeProxyModel.ObjectKind = NativeObjectKind.Value;
+
+        var iteratorSource = await OcctEmitterFactory.Native(iteratorModel)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+        var fakeProxySource = await OcctEmitterFactory.Native(fakeProxyModel)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+
+        await Assert.That(iteratorSource).Contains("const std::_Container_base * _Pstring");
+        await Assert.That(iteratorSource).DoesNotContain("const std::_Container_base0 * _Pstring");
+        await Assert.That(iteratorSource).Contains("const std::_Iterator_base * _Other");
+        await Assert.That(iteratorSource).DoesNotContain("const std::_Iterator_base0 * _Other");
+        await Assert.That(fakeProxySource).Contains("std::_Container_base0 * ptr");
     }
 
     private static readonly FieldInfo SourceBuilderField = typeof(SourceBuilder)
@@ -562,7 +632,8 @@ internal sealed class AddTest
             struct Node : Standard_Transient { {{tail}} Tail; int Value; };
             """;
         using var translationUnit = ParseTranslationUnit(nativeDeclaration);
-        var manager = CreateManager(new HandleTypeRule());
+        var manager = CreateManager(
+            new IntrusiveHandleTypeRule(OcctClangPolicy.HandlePrefixes, "global::TedToolkit.CppBindings.Occt.handle"));
         manager.Add(translationUnit.TranslationUnitDecl.CursorChildren.OfType<CXXRecordDecl>()
             .Single(static record => record.Name == "Storage"));
         var records = manager.RecordModels.ToArray();
@@ -2496,18 +2567,18 @@ internal sealed class AddTest
             .IsEquivalentTo(expectedFields);
     }
 
-    private static RecordModelManager CreateManager(params ITypeRule[] rules)
+    private static ClangRecordModelBuilder CreateManager(params IClangTypeRule[] rules)
     {
         return new(
-            Microsoft.Extensions.Options.Options.Create(new OcctGenerationOptions()
-            {
-                DeclOptions = [],
-                CSharpFolder = new(Path.GetTempPath()),
-                CppFolder = new(Path.GetTempPath()),
-            }),
-            new Resolver(rules),
-            new FakeVcpkgDefaultTripletResolver(),
-            new FakeVcpkgEnvironment());
+            new ClangTypeResolver(rules),
+            OcctClangPolicy.CreateRecordPolicy(
+                new OcctGenerationOptions()
+                {
+                    DeclOptions = [],
+                    CSharpFolder = new(Path.GetTempPath()),
+                    CppFolder = new(Path.GetTempPath()),
+                },
+                static () => "__occt__"));
     }
 
     private static TranslationUnit ParseTranslationUnit(string source, string filePath = "test.cpp")
@@ -2530,40 +2601,6 @@ internal sealed class AddTest
         description.ToDescription(ref builder);
         return SourceBuilderField.GetValue(builder)?.ToString()
                ?? throw new InvalidOperationException("Unable to render RoslynHelper description.");
-    }
-
-    private sealed class FakeVcpkgEnvironment(string includeFolder = "__occt__") : IVcpkgEnvironment
-    {
-        public Task<string> GetIncludingHeaderContentAsync(
-            string triplet,
-            IReadOnlyList<OcctDeclarationOptions> declarations,
-            CancellationToken cancellationToken)
-        {
-            return Task.FromResult("");
-        }
-
-        public string GetRoot()
-        {
-            return "";
-        }
-
-        public string GetIncludeFolder(string triplet)
-        {
-            return "";
-        }
-
-        public string GetOcctIncludeFolder(string triplet)
-        {
-            return includeFolder;
-        }
-    }
-
-    private sealed class FakeVcpkgDefaultTripletResolver : IVcpkgDefaultTripletResolver
-    {
-        public string GetTriplet()
-        {
-            return "x64-windows";
-        }
     }
 
     /// <summary>

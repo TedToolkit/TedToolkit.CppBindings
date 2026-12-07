@@ -121,9 +121,10 @@ public sealed class BindingManagedEmitter(
             : interfaceDeclaration.Public;
         AddTemplateParameters(interfaceDeclaration);
         structDeclaration?.AddBaseType(new DataType(interfaceName));
-        foreach (var baseRelation in recordDecl.Bases.Where(relation =>
-                     relation.IsPublic
-                     && recordCatalog?.ContainsKey(relation.Base.Type.CppTypeName) is not false))
+        var publicBases = recordDecl.Bases.Where(relation =>
+            relation.IsPublic
+            && recordCatalog?.ContainsKey(relation.Base.Type.CppTypeName) is not false).ToArray();
+        foreach (var baseRelation in publicBases)
         {
             interfaceDeclaration.AddBaseType(new DataType(
                 baseRelation.Base.Type.CSharpInterfaceName == emissionProfile.IntrusiveRootInterfaceName
@@ -132,9 +133,7 @@ public sealed class BindingManagedEmitter(
         }
 
         if (recordDecl.ObjectKind is NativeObjectKind.IntrusiveHandle
-            && !recordDecl.Bases.Any(relation => relation.IsPublic
-                && relation.Base.UsesIntrusiveReferenceCounting
-                && recordCatalog?.ContainsKey(relation.Base.Type.CppTypeName) is not false))
+            && !publicBases.Any(static relation => relation.Base.UsesIntrusiveReferenceCounting))
         {
             interfaceDeclaration.AddBaseType(new DataType(emissionProfile.ManagedIntrusiveRootInterface));
         }
@@ -295,11 +294,7 @@ public sealed class BindingManagedEmitter(
         }
 
         var managedAlignment = AddPadding(declaration, ref currentOffset, start, ref paddingIndex);
-        var storage = $"__overlap{start}";
-        while (recordDecl.FieldModels.Any(field => field.Name == storage))
-        {
-            storage += "_";
-        }
+        var storage = GetUniqueFieldName($"__overlap{start}");
 
         var storageType = GetUnsignedStorageType(alignment);
         declaration.AddMember(Field(new DataType(storageType), storage).Private);
@@ -342,19 +337,31 @@ public sealed class BindingManagedEmitter(
         if (type.Contains('*', StringComparison.Ordinal))
         {
             // Pointer types cannot be generic arguments; the nested field preserves an interior reference.
-            var viewName = $"__overlapView{field.Offset}_{viewIndex}";
-            while (recordDecl.FieldModels.Any(candidate => candidate.Name == viewName))
-            {
-                viewName += "_";
-            }
-
+            var viewName = GetUniqueFieldName($"__overlapView{field.Offset}_{viewIndex}");
             declaration.AddMember(Struct(viewName).Private.Unsafe
                 .AddMember(Field(field.Type.CSharpPInvokeType, "Value").Public));
             target = $"global::System.Runtime.CompilerServices.Unsafe.As<byte, {viewName}>(ref {reference}).Value";
         }
 
-        var modifier = readOnly ? "ref readonly " : "ref ";
-        var property = Property(new DataType(modifier + type), field.Name).Public
+        AddAliasedReferenceProperty(
+            declaration,
+            field,
+            type,
+            readOnly,
+            target,
+            "This reference aliases overlapping native storage without copying or changing ownership. "
+            + "The caller must obey native active-member, construction, destruction, owner-lifetime and invalidation rules.");
+    }
+
+    private static void AddAliasedReferenceProperty(
+        TypeDeclaration declaration,
+        FieldModel field,
+        string type,
+        bool readOnly,
+        string target,
+        string remarks)
+    {
+        var property = Property(new DataType((readOnly ? "ref readonly " : "ref ") + type), field.Name).Public
             .AddAttribute(Attribute(new DataType("global::System.Diagnostics.CodeAnalysis.UnscopedRefAttribute")))
             .AddAttribute(Attribute(new DataType("global::TedToolkit.CppBindings.NativeTypeNameAttribute"))
                 .AddArgument(Argument(field.Type.CppTypeName.ToLiteral())));
@@ -362,12 +369,9 @@ public sealed class BindingManagedEmitter(
         var getter = Accessor(AccessorType.GET);
         getter.Statements.Add(new Custom($"return ref {target};"));
         property.AddAccessor(getter);
-        AddRootDescriptions(property, field.DescriptionItems, static (target, description) =>
-            target.AddRootDescription(description));
-        property.AddRootDescription(new DescriptionRemarks([
-            new DescriptionText("This reference aliases overlapping native storage without copying or changing ownership. "
-                + "The caller must obey native active-member, construction, destruction, owner-lifetime and invalidation rules."),
-        ]));
+        AddRootDescriptions(property, field.DescriptionItems, static (item, description) =>
+            item.AddRootDescription(description));
+        property.AddRootDescription(new DescriptionRemarks([new DescriptionText(remarks),]));
         declaration.AddMember(property);
     }
 
@@ -385,7 +389,12 @@ public sealed class BindingManagedEmitter(
 
     private string GetBitFieldStorageName(FieldModel field)
     {
-        var name = $"__bits{field.Offset}";
+        return GetUniqueFieldName($"__bits{field.Offset}");
+    }
+
+    private string GetUniqueFieldName(string baseName)
+    {
+        var name = baseName;
         while (recordDecl.FieldModels.Any(candidate => candidate.Name == name))
         {
             name += "_";
@@ -471,14 +480,7 @@ public sealed class BindingManagedEmitter(
         var field = Field(managedType, fieldModel.Name)
             .AddAttribute(Attribute(new DataType("global::TedToolkit.CppBindings.NativeTypeNameAttribute"))
                 .AddArgument(Argument(nativeType.ToLiteral())));
-        if (!fieldModel.IsManagedStoragePrivate)
-        {
-            field = field.Public;
-        }
-        else
-        {
-            field = field.Private;
-        }
+        field = fieldModel.IsManagedStoragePrivate ? field.Private : field.Public;
 
         AddRootDescriptions(field, fieldModel.DescriptionItems, static (target, description) =>
             target.AddRootDescription(description));
@@ -503,33 +505,18 @@ public sealed class BindingManagedEmitter(
             throw new NotSupportedException($"Cyclic handle storage is not proved for {recordDecl.Type.CppTypeName}.{field.Name}.");
         }
 
-        var storage = $"__handle{field.Offset}";
-        while (recordDecl.FieldModels.Any(candidate => candidate.Name == storage))
-        {
-            storage += "_";
-        }
-
+        var storage = GetUniqueFieldName($"__handle{field.Offset}");
         declaration.AddMember(Field(new DataType("nint"), storage).Private);
         var type = field.Type.CSharpPInvokeType.ToCode();
-        var readOnly = field.Type.Transport.ValueIsConst;
-        var modifier = readOnly ? "ref readonly " : "ref ";
-        var property = Property(new DataType(modifier + type), field.Name).Public
-            .AddAttribute(Attribute(new DataType("global::System.Diagnostics.CodeAnalysis.UnscopedRefAttribute")))
-            .AddAttribute(Attribute(new DataType("global::TedToolkit.CppBindings.NativeTypeNameAttribute"))
-                .AddArgument(Argument(field.Type.CppTypeName.ToLiteral())));
-        property.IsReadonly = true;
         var storageReference = $"global::System.Runtime.CompilerServices.Unsafe.AsRef(in {storage})";
-        var getter = Accessor(AccessorType.GET);
-        getter.Statements.Add(new Custom(
-            $"return ref global::System.Runtime.CompilerServices.Unsafe.As<nint, {type}>(ref {storageReference});"));
-        property.AddAccessor(getter);
-        AddRootDescriptions(property, field.DescriptionItems, static (target, description) =>
-            target.AddRootDescription(description));
-        property.AddRootDescription(new DescriptionRemarks([
-            new DescriptionText("This reference aliases native handle storage and neither retains nor releases its target. "
-                + "The caller must preserve the original owner's lifetime and obey native invalidation rules."),
-        ]));
-        declaration.AddMember(property);
+        AddAliasedReferenceProperty(
+            declaration,
+            field,
+            type,
+            field.Type.Transport.ValueIsConst,
+            $"global::System.Runtime.CompilerServices.Unsafe.As<nint, {type}>(ref {storageReference})",
+            "This reference aliases native handle storage and neither retains nor releases its target. "
+            + "The caller must preserve the original owner's lifetime and obey native invalidation rules.");
     }
 
     private long AddPadding(
@@ -554,13 +541,7 @@ public sealed class BindingManagedEmitter(
                 count = Math.Min(count, (alignment - (currentOffset % alignment)) / unit);
             }
 
-            var type = unit switch
-            {
-                8 => "ulong",
-                4 => "uint",
-                2 => "ushort",
-                _ => "byte",
-            };
+            var type = GetUnsignedStorageType(unit);
             var name = $"__padding{paddingIndex++}";
             structDeclaration.AddMember(count is 1
                 ? Field(new DataType(type), name).Private

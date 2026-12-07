@@ -5,14 +5,12 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using TedToolkit.CppBindings.Generator.Semantics;
-
-namespace TedToolkit.CppBindings.Occt.Generator.Services;
+namespace TedToolkit.CppBindings.Generator.Semantics;
 
 /// <summary>
 /// Closes the supported managed declaration graph before either language builds its callable inventory.
 /// </summary>
-internal static class ManagedLayoutAdmission
+public static class ManagedLayoutAdmission
 {
     /// <summary>
     /// Rejects unrepresentable alignment and affected typed members while retaining exact opaque storage.
@@ -20,8 +18,10 @@ internal static class ManagedLayoutAdmission
     /// <param name="records">Records with completed native layout evidence.</param>
     /// <param name="diagnostics">Destination for native-identity-based rejection reasons.</param>
     /// <returns>The supported declaration set.</returns>
-    internal static RecordModel[] Apply(RecordModel[] records, List<string> diagnostics)
+    public static RecordModel[] Apply(RecordModel[] records, ICollection<string> diagnostics)
     {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         var rejected = new HashSet<RecordModel>();
         foreach (var record in records.Where(static record => record.Alignment is not (1 or 2 or 4 or 8)))
         {
@@ -40,14 +40,18 @@ internal static class ManagedLayoutAdmission
                 KeepOperation(record, method, rejected, diagnostics)).ToArray();
         }
 
-        diagnostics.Sort(StringComparer.Ordinal);
+        if (diagnostics is List<string> list)
+        {
+            list.Sort(StringComparer.Ordinal);
+        }
+
         return admitted;
     }
 
     private static void CloseInheritance(
         RecordModel[] records,
         HashSet<RecordModel> rejected,
-        List<string> diagnostics)
+        ICollection<string> diagnostics)
     {
         bool changed;
         do
@@ -75,7 +79,7 @@ internal static class ManagedLayoutAdmission
         RecordModel record,
         MethodModel method,
         HashSet<RecordModel> rejected,
-        List<string> diagnostics)
+        ICollection<string> diagnostics)
     {
         var dependency = method.Parameters.Select(static parameter => parameter.Type.ReferencedRecord)
             .Prepend(method.ReturnType.ReferencedRecord)
@@ -89,7 +93,7 @@ internal static class ManagedLayoutAdmission
         string member,
         RecordModel? dependency,
         HashSet<RecordModel> rejected,
-        List<string> diagnostics)
+        ICollection<string> diagnostics)
     {
         if (dependency is null || !rejected.Contains(dependency))
         {

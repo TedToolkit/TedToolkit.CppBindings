@@ -7,7 +7,7 @@
 
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Modules.ParseModuleTests;
 
-using TedToolkit.CppBindings.Occt.Generator.Services;
+using TedToolkit.CppBindings.Generator;
 
 /// <summary>
 /// Skips the real OCCT boundary test when its approved local fixture is unavailable.
@@ -33,7 +33,7 @@ internal sealed class RequiresRealOcctAttribute : TUnit.Core.SkipAttribute
 
         try
         {
-            var triplet = new VcpkgDefaultTripletResolver().GetTriplet();
+            var triplet = VcpkgTripletResolver.GetTriplet("opencascade");
             var targetHeader = Path.Combine(
                 vcpkgRoot,
                 "installed",

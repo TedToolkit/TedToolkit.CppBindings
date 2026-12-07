@@ -10,8 +10,8 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 
 using TedToolkit.CppBindings.Generator;
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.CppBindings.Generator.Semantics;
-using TedToolkit.CppBindings.Occt.Generator.Services.Rules;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Services;
 
@@ -22,25 +22,28 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
 {
     private readonly IOptions<OcctGenerationOptions> _options;
 
-    private readonly VcpkgDefaultTripletResolver _tripletResolver = new();
-
     private readonly VcpkgEnvironment _environment = new();
 
-    private readonly RecordModelManager _records;
+    private readonly ClangRecordModelBuilder _records;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OcctGenerationProvider"/> class.
     /// </summary>
     /// <param name="options">The OCCT configuration for this run.</param>
     internal OcctGenerationProvider(OcctGenerationOptions options)
-        : base(OcctSemanticProfile.Create())
+        : base(BindingSemanticProfiles.Create(
+            typeProjection: static type => new(type.NativeName, type.NativeName.ToGeneratedTypeName()),
+            layoutAdmission: BindingSemanticProfiles.AdmitManagedAlignment,
+            templateAdmission: BindingSemanticProfiles.AdmitStableTemplateArguments,
+            managedStem: static value => value.ToGeneratedFileStem(),
+            nativeStem: static value => value.ToGeneratedTypeName().ToGeneratedFileStem(80)))
     {
         _options = Microsoft.Extensions.Options.Options.Create(options);
         _records = new(
-            _options,
-            new Resolver([new HandleTypeRule(), new Utf8StringTypeRule(),]),
-            _tripletResolver,
-            _environment);
+            new ClangTypeResolver(OcctClangPolicy.CreateTypeRules()),
+            OcctClangPolicy.CreateRecordPolicy(
+                options,
+                () => _environment.GetOcctIncludeFolder(_options.Value.GetTriplet())));
     }
 
     /// <inheritdoc />
@@ -53,7 +56,7 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
     {
         get
         {
-            return new(_records, _options, _tripletResolver, _environment);
+            return new(_records, _options, _environment);
         }
     }
 
@@ -64,7 +67,7 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
     {
         get
         {
-            return new(_records, _options, _tripletResolver, _environment);
+            return new(_records, _options, _environment);
         }
     }
 
@@ -98,11 +101,8 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
             record.NativeDependencyRecords
                 .Where(dependency => catalog.ContainsKey(dependency.Type.CppTypeName))
                 .Select(static dependency => dependency.Type.CppTypeName))).ToArray();
-        var managed = new List<BindingSourceDefinition>();
         var admissionReport = $"Target: {_options.Value.RuntimeIdentifier}; supported native alignments: 1, 2, 4, 8.\n"
             + string.Join("\n", _records.UnsupportedDeclarations) + "\n";
-        managed.Add(new BindingSourceDefinition("unsupported-declarations.txt",
-            (writer, token) => writer.WriteAsync(admissionReport.AsMemory(), token)));
         var layouts = JsonSerializer.Serialize(new
         {
             Namespace = _options.Value.CSharpNamespace,
@@ -115,40 +115,66 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
                 IsGeneric = record.TemplateProjection is not null,
             }),
         });
-        managed.Add(new BindingSourceDefinition("native-layouts.json",
-            (writer, token) => writer.WriteAsync(layouts.AsMemory(), token)));
+        BindingSourceDefinition[] managed =
+        [
+            BindingSourceDefinition.FromText("unsupported-declarations.txt", admissionReport),
+            BindingSourceDefinition.FromText("native-layouts.json", layouts),
+        ];
         BindingSourceDefinition[] native =
         [
-            new(
-            "NativeError.h",
-            static (writer, token) => writer.WriteAsync(
-                BindingNativeErrorTransportEmitter.RenderHeader(
-                    "NativeError_Clear",
-                    "NativeError_Set").AsMemory(),
-                token)),
-            new(
-            "NativeError.cpp",
-            static (writer, token) => writer.WriteAsync(
+            BindingSourceDefinition.FromText(
+                "NativeError.h",
+                BindingNativeErrorTransportEmitter.RenderHeader("NativeError_Clear", "NativeError_Set")),
+            BindingSourceDefinition.FromText(
+                "NativeError.cpp",
                 BindingNativeErrorTransportEmitter.RenderSource(
-                    "NativeError.h",
-                    "NativeError_Clear",
-                    "NativeError_Set",
-                    "NativeError_Copy").AsMemory(),
-                token)),
+                    "NativeError.h", "NativeError_Clear", "NativeError_Set", "NativeError_Copy")),
         ];
         var nativeProject = BindingCMakeProjectEmitter.CreateNativeProject(
             CreateNativeProjectDefinition(_options.Value, nativeLibraryVersion));
         return Task.FromResult(new BindingProviderModel(
             declarations,
             _records.EnumModels,
-            OcctSemanticProfile.CreateEmissionProfile(
-                _options.Value.CSharpNamespace, _options.Value.IsInternal, _options.Value.RuntimeIdentifier),
+            CreateEmissionProfile(_options.Value.CSharpNamespace, _options.Value.IsInternal, _options.Value.RuntimeIdentifier),
             managed,
             native,
             ["NativeError_Clear",],
-            OcctSemanticProfile.ManagedSourceStem,
-            OcctSemanticProfile.NativeSourceStem,
+            BindingSemanticProfiles.ManagedSourceStem,
+            BindingSemanticProfiles.NativeSourceStem,
             nativeProject));
+    }
+
+    /// <summary>
+    /// Creates the OCCT emission profile consumed by Shared's paired emitters.
+    /// </summary>
+    /// <param name="cSharpNamespace">The generated managed namespace.</param>
+    /// <param name="isInternal">Whether record representations are internal.</param>
+    /// <param name="runtimeIdentifier">The native target runtime.</param>
+    /// <returns>The immutable emission profile.</returns>
+    internal static BindingEmissionProfile CreateEmissionProfile(
+        string cSharpNamespace,
+        bool isInternal,
+        string runtimeIdentifier = "win-x64")
+    {
+        var shaderForwardDeclaration = runtimeIdentifier is "linux-x64" or "osx-arm64"
+            ? "class OpenGl_ShaderProgram;\n"
+            : "";
+        return new()
+        {
+            CSharpNamespace = cSharpNamespace,
+            IsInternal = isInternal,
+            IntrusiveRootInterfaceName = "IStandard_Transient",
+            ManagedIntrusiveRootInterface = "global::TedToolkit.CppBindings.Occt.IStandard_Transient",
+            ManagedOwningIntrusiveHandle = "global::TedToolkit.CppBindings.Occt.Handle",
+            ManagedBorrowedIntrusiveHandle = "global::TedToolkit.CppBindings.Occt.handle",
+            ManagedNativeErrorProjection = "global::TedToolkit.CppBindings.Occt.NativeErrorProjection",
+            NativeErrorClearExport = "NativeError_Clear",
+            NativePreamble = "// <auto-generated />\n#include <new>\n#include <utility>\n"
+                + "#include <Standard.hxx>\n#include <Standard_Handle.hxx>\n" + shaderForwardDeclaration,
+            NativePreambleHeaders = ["Standard.hxx", "Standard_Handle.hxx",],
+            NativeErrorPreamble = "#include \"NativeError.h\"\n#include <Standard_Failure.hxx>\n",
+            NativeExceptionProjections = [new("Standard_Failure", 9, "\"Standard_Failure\"", "exception.what()"),],
+        };
     }
 
     /// <summary>
@@ -186,12 +212,7 @@ internal sealed class OcctGenerationProvider : SemanticGenerationProvider
             return;
         }
 
-        ValidateInstalledVersion(requestedVersion);
-    }
-
-    private void ValidateInstalledVersion(Version requestedVersion)
-    {
-        var triplet = _options.Value.GetTriplet(_tripletResolver);
+        var triplet = _options.Value.GetTriplet();
         var installedVersion = _environment.GetInstalledPackageVersion(triplet, "opencascade");
         if (requestedVersion == installedVersion)
         {

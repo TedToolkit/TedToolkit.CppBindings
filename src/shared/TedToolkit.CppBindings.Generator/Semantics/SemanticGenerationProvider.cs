@@ -28,7 +28,13 @@ public abstract class SemanticGenerationProvider : IGenerationProvider
     protected BindingSemanticEngine SemanticEngine { get; }
 
     /// <inheritdoc />
-    public abstract IReadOnlyList<Type> PreparationModules { get; }
+    public virtual IReadOnlyList<Type> PreparationModules
+    {
+        get
+        {
+            return Array.Empty<Type>();
+        }
+    }
 
     /// <inheritdoc />
     public Task<GenerationPlan> CreatePlanAsync(CancellationToken cancellationToken)
@@ -75,6 +81,33 @@ public abstract class SemanticGenerationProvider : IGenerationProvider
         }
 
         return CreateProviderModelAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Validates that an optional requested native library version matches a finite profile's locked version.
+    /// </summary>
+    /// <param name="requestedVersion">The optionally requested version.</param>
+    /// <param name="lockedVersionText">The profile's locked version text (optionally followed by <c>#port</c>).</param>
+    /// <param name="libraryName">The native library display name.</param>
+    /// <param name="profileId">The finite profile identifier.</param>
+    /// <exception cref="InvalidOperationException">The requested version does not match the locked version.</exception>
+    protected static void ValidateLockedVersion(
+        Version? requestedVersion,
+        string lockedVersionText,
+        string libraryName,
+        string profileId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lockedVersionText);
+        var versionPart = lockedVersionText.Split('#', 2)[0];
+        if (requestedVersion is null
+            || (Version.TryParse(versionPart, out var profileVersion) && requestedVersion == profileVersion))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"Requested {libraryName} {requestedVersion} does not match finite profile '{profileId}' "
+            + $"version {lockedVersionText}.");
     }
 
     private async Task<GenerationPlan> CreatePlanCoreAsync(

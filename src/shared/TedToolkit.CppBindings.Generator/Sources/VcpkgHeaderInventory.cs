@@ -17,6 +17,99 @@ namespace TedToolkit.CppBindings.Generator;
 public static partial class VcpkgHeaderInventory
 {
     /// <summary>
+    /// Resolves the vcpkg root directory from the <c>VCPKG_ROOT</c> environment variable.
+    /// </summary>
+    /// <returns>The normalized full vcpkg root directory path.</returns>
+    /// <exception cref="InvalidOperationException"><c>VCPKG_ROOT</c> is not set or empty.</exception>
+    public static DirectoryPath ResolveRoot()
+    {
+#pragma warning disable RS1035
+        var path = Environment.GetEnvironmentVariable("VCPKG_ROOT");
+#pragma warning restore RS1035
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new InvalidOperationException(
+                "VCPKG_ROOT is required when a vcpkg root is not supplied explicitly.");
+        }
+
+        return new DirectoryPath(path).GetFullPath();
+    }
+
+    /// <summary>
+    /// Reads the installed version and ABI metadata for a single vcpkg package and triplet.
+    /// </summary>
+    /// <param name="installationRoot">The vcpkg installation directory containing <c>vcpkg/status</c>.</param>
+    /// <param name="triplet">The installed triplet.</param>
+    /// <param name="packageName">The vcpkg package name.</param>
+    /// <returns>The installed package status.</returns>
+    /// <exception cref="InvalidOperationException">The status file is missing or does not contain a unique installed entry.</exception>
+    public static VcpkgPackageStatus ReadPackageStatus(
+        in DirectoryPath installationRoot,
+        string triplet,
+        string packageName)
+    {
+        var matches = ReadInstalledStatusBlocks(installationRoot, triplet, packageName)
+            .Where(static body => TryReadStatusValue(body, "Version") is not null)
+            .ToArray();
+        if (matches.Length != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected one installed {packageName} package for triplet '{triplet}', found {matches.Length}.");
+        }
+
+        var body = matches[0];
+        var version = TryReadStatusValue(body, "Version")!;
+        var portVersion = TryReadStatusValue(body, "Port-Version");
+        var abi = TryReadStatusValue(body, "Abi") ?? "";
+        return new(version, portVersion, abi);
+    }
+
+    private static IEnumerable<string> ReadInstalledStatusBlocks(
+        in DirectoryPath installationRoot,
+        string triplet,
+        string packageName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(triplet);
+        var port = GetPortName(packageName);
+        var statusPath = installationRoot / "vcpkg" / new FileName("status");
+        if (!statusPath.Exists)
+        {
+            throw new InvalidOperationException($"The vcpkg installed-package status file '{statusPath}' was not found.");
+        }
+
+        return Regex.Matches(
+                statusPath.ReadAllText(),
+                $"(?ms)^Package: {Regex.Escape(port)}\\r?\\n(?<body>.*?)(?=\\r?\\n\\r?\\n|\\z)",
+                RegexOptions.CultureInvariant)
+            .Select(static match => match.Groups["body"].Value)
+            .Where(body => TryReadStatusValue(body, "Architecture") == triplet
+                && TryReadStatusValue(body, "Status") == "install ok installed");
+    }
+
+    /// <summary>
+    /// Reads and parses the installed semantic <see cref="Version"/> for one vcpkg package and triplet.
+    /// </summary>
+    /// <param name="installationRoot">The vcpkg installation directory containing <c>vcpkg/status</c>.</param>
+    /// <param name="triplet">The installed triplet.</param>
+    /// <param name="packageName">The vcpkg package name.</param>
+    /// <returns>The parsed package version.</returns>
+    /// <exception cref="InvalidOperationException">The installed version cannot be parsed as a <see cref="Version"/>.</exception>
+    public static Version ReadInstalledPackageVersion(
+        in DirectoryPath installationRoot,
+        string triplet,
+        string packageName)
+    {
+        var status = ReadPackageStatus(installationRoot, triplet, packageName);
+        if (Version.TryParse(status.Version, out var version))
+        {
+            return version;
+        }
+
+        throw new InvalidOperationException(
+            $"Installed {packageName} version '{status.Version}' is not a supported native library version.");
+    }
+
+    /// <summary>
     /// Verifies a locked package and classifies its public headers by reachability from the profile roots.
     /// </summary>
     /// <param name="installationRoot">The vcpkg installation directory containing the triplet and package metadata.</param>
@@ -47,10 +140,8 @@ public static partial class VcpkgHeaderInventory
             .Select(path => Normalize(path.GetRelativePath(includeRoot).FullName))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        var versionParts = lockedVersion.Split('#', 2);
-        var version = versionParts[0];
-        var portVersion = versionParts.Length == 2 ? versionParts[1] : null;
-        VerifyPackageStatus(installationRoot, triplet, packageName, version, portVersion, lockedVersion);
+        var version = lockedVersion.Split('#', 2)[0];
+        VerifyPackageStatus(installationRoot, triplet, packageName, lockedVersion);
         var packaged = ReadPackageHeaders(installationRoot, triplet, packageName, packageRoot.Name, version);
         if (!installed.SequenceEqual(packaged, StringComparer.Ordinal))
         {
@@ -123,28 +214,15 @@ public static partial class VcpkgHeaderInventory
         in DirectoryPath installationRoot,
         string triplet,
         string packageName,
-        string version,
-        string? portVersion,
         string lockedVersion)
     {
-        var statusPath = installationRoot / "vcpkg" / new FileName("status");
-        if (!statusPath.Exists)
-        {
-            throw new InvalidOperationException($"The vcpkg installed-package status file '{statusPath}' was not found.");
-        }
-
-        var port = Regex.Escape(GetPortName(packageName));
-        var blocks = Regex.Matches(statusPath.ReadAllText(),
-                $"(?ms)^Package: {port}\\r?\\n(?<body>.*?)(?=\\r?\\n\\r?\\n|\\z)",
-                RegexOptions.CultureInvariant)
-            .Select(static match => match.Groups["body"].Value)
-            .Count(body => HasStatusValue(body, "Architecture", triplet)
-                && HasStatusValue(body, "Version", version)
-                && (portVersion is null
-                    ? !PortVersionStatusLine().IsMatch(body)
-                    : HasStatusValue(body, "Port-Version", portVersion))
-                && HasStatusValue(body, "Status", "install ok installed"));
-        if (blocks == 1)
+        var parts = lockedVersion.Split('#', 2);
+        var expectedVersion = parts[0];
+        var expectedPortVersion = parts.Length == 2 ? parts[1] : null;
+        var count = ReadInstalledStatusBlocks(installationRoot, triplet, packageName)
+            .Count(body => TryReadStatusValue(body, "Version") == expectedVersion
+                && TryReadStatusValue(body, "Port-Version") == expectedPortVersion);
+        if (count == 1)
         {
             return;
         }
@@ -167,20 +245,25 @@ public static partial class VcpkgHeaderInventory
 #pragma warning restore CA1308
     }
 
-    private static bool HasStatusValue(string block, string name, string value)
-    {
-        return Regex.IsMatch(
-            block,
-            $"(?m)^{Regex.Escape(name)}: {Regex.Escape(value)}\\r?$",
-            RegexOptions.CultureInvariant);
-    }
-
-    private static HashSet<string> CloseIncludes(
+    /// <summary>
+    /// Computes the transitive include closure within one package directory starting from the supplied root headers.
+    /// </summary>
+    /// <param name="includeRoot">The triplet include root directory.</param>
+    /// <param name="packageRoot">The package's include subdirectory beneath <paramref name="includeRoot"/>.</param>
+    /// <param name="includeDirectoryName">The package directory name under <paramref name="includeRoot"/>.</param>
+    /// <param name="roots">The include-relative root headers.</param>
+    /// <returns>The normalized include-relative paths reachable from <paramref name="roots"/>.</returns>
+    /// <exception cref="InvalidOperationException">A root header is absent from the installed package.</exception>
+    public static HashSet<string> CloseIncludes(
         string includeRoot,
         string packageRoot,
         string includeDirectoryName,
-        HashSet<string> roots)
+        IReadOnlySet<string> roots)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(includeRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(includeDirectoryName);
+        ArgumentNullException.ThrowIfNull(roots);
         var closure = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Queue<string>(roots.Order(StringComparer.Ordinal));
         var allowedPrefix = Path.GetFullPath(packageRoot) + Path.DirectorySeparatorChar;
@@ -188,15 +271,16 @@ public static partial class VcpkgHeaderInventory
         var includePrefix = includeDirectoryName + "/";
         while (pending.TryDequeue(out var header))
         {
-            if (!closure.Add(header))
+            var normalized = Normalize(header);
+            if (!closure.Add(normalized))
             {
                 continue;
             }
 
-            var path = Path.GetFullPath(Path.Combine(includeRoot, header.Replace('/', Path.DirectorySeparatorChar)));
+            var path = Path.GetFullPath(Path.Combine(includeRoot, normalized.Replace('/', Path.DirectorySeparatorChar)));
             if (!path.StartsWith(allowedPrefix, pathComparison) || !File.Exists(path))
             {
-                throw new InvalidOperationException($"Profile header '{header}' is absent from the installed package.");
+                throw new InvalidOperationException($"Profile header '{normalized}' is absent from the installed package.");
             }
 
             foreach (Match match in HeaderInclude().Matches(File.ReadAllText(path)))
@@ -219,8 +303,26 @@ public static partial class VcpkgHeaderInventory
         return closure;
     }
 
-    private static string GetDisposition(string header, HashSet<string> roots, HashSet<string> reachable)
+    private static string? TryReadStatusValue(string block, string name)
     {
+        var match = Regex.Match(
+            block,
+            $"(?m)^{Regex.Escape(name)}: (?<value>[^\\r\\n]+)$",
+            RegexOptions.CultureInvariant);
+        return match.Success ? match.Groups["value"].Value.Trim() : null;
+    }
+
+    /// <summary>
+    /// Classifies an installed header by its reachability from the finite profile roots.
+    /// </summary>
+    /// <param name="header">The include-relative header path.</param>
+    /// <param name="roots">The profile root headers.</param>
+    /// <param name="reachable">All headers reachable from <paramref name="roots"/>.</param>
+    /// <returns>The header disposition string.</returns>
+    public static string GetDisposition(string header, IReadOnlySet<string> roots, IReadOnlySet<string> reachable)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(reachable);
         if (roots.Contains(header))
         {
             return "profile-root";
@@ -236,7 +338,4 @@ public static partial class VcpkgHeaderInventory
 
     [GeneratedRegex("""(?m)^\s*#\s*include\s*[<"](?<path>[^>"]+)[>"]""", RegexOptions.CultureInvariant)]
     private static partial Regex HeaderInclude();
-
-    [GeneratedRegex("(?m)^Port-Version:", RegexOptions.CultureInvariant)]
-    private static partial Regex PortVersionStatusLine();
 }

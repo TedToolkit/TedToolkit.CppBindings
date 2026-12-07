@@ -33,7 +33,7 @@ internal static class OcctEmitterFactory
         IReadOnlyDictionary<string, int>? nativeFunctionIndices = null,
         bool generateRepresentation = true)
     {
-        var profile = OcctSemanticProfile.CreateEmissionProfile(
+        var profile = OcctGenerationProvider.CreateEmissionProfile(
             options.Value.CSharpNamespace,
             options.Value.IsInternal);
         return new(record, profile, recordCatalog, nativeFunctionIndices, generateRepresentation);
@@ -48,7 +48,7 @@ internal static class OcctEmitterFactory
     {
         return new(
             record,
-            OcctSemanticProfile.CreateEmissionProfile("TedToolkit.CppBindings.Occt", isInternal: false));
+            OcctGenerationProvider.CreateEmissionProfile("TedToolkit.CppBindings.Occt", isInternal: false));
     }
 
     /// <summary>

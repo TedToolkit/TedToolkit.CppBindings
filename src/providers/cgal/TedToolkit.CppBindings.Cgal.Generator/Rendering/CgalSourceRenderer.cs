@@ -206,22 +206,19 @@ internal static class CgalSourceRenderer
 
     private static Constructor CreateIntersectionConstructor()
     {
-        var constructor = new Constructor();
-        constructor.Owner = "Segment_2Intersection";
-        constructor.Accessibility = Accessibility.PRIVATE;
-        constructor.AddParameter(Parameter(new DataType("Segment_2IntersectionKind"), "kind"));
-        constructor.AddParameter(Parameter(new DataType("Point_2"), "point"));
-        constructor.AddParameter(Parameter(new DataType("Segment_2"), "segment"));
-        constructor.AddStatement(new Custom("Kind = kind;"));
-        constructor.AddStatement(new Custom("_point = point;"));
-        constructor.AddStatement(new Custom("_segment = segment;"));
-        return constructor;
+        var constructor = new Constructor() { Owner = "Segment_2Intersection", Accessibility = Accessibility.PRIVATE, };
+        return constructor
+            .AddParameter(Parameter(new DataType("Segment_2IntersectionKind"), "kind"))
+            .AddParameter(Parameter(new DataType("Point_2"), "point"))
+            .AddParameter(Parameter(new DataType("Segment_2"), "segment"))
+            .AddStatement(new Custom("Kind = kind;"))
+            .AddStatement(new Custom("_point = point;"))
+            .AddStatement(new Custom("_segment = segment;"));
     }
 
     private static Property AutoProperty(string type, string name)
     {
-        return new Property(new DataType(type), name).Public
-            .AddAccessor(new Accessor(AccessorType.GET));
+        return new Property(new DataType(type), name).Public.AddAccessor(new Accessor(AccessorType.GET));
     }
 
     private static Method CreateTryGet(string kind, string type, string storage)
@@ -234,25 +231,27 @@ internal static class CgalSourceRenderer
 
     private static Method CreateFromNative()
     {
-        const string switchExpression = "value.Tag switch\n"
-                                        + "{\n"
-                                        + "    0 => new(Segment_2IntersectionKind.None, default, default),\n"
-                                        + "    1 => new(\n"
-                                        + "        Segment_2IntersectionKind.Point,\n"
-                                        + "        Point_2.Create(value.AX, value.AY),\n"
-                                        + "        default),\n"
-                                        + "    2 => new(\n"
-                                        + "        Segment_2IntersectionKind.Segment,\n"
-                                        + "        default,\n"
-                                        + "        Segment_2.Create(\n"
-                                        + "            Point_2.Create(value.AX, value.AY),\n"
-                                        + "            Point_2.Create(value.BX, value.BY))),\n"
-                                        + "    _ => throw new CgalUnknownResultException(\n"
-                                        + "        $\"Native CGAL intersection returned undeclared alternative tag {value.Tag}.\"),\n"
-                                        + "}";
+        const string switchExpression = """
+            value.Tag switch
+            {
+                0 => new(Segment_2IntersectionKind.None, default, default),
+                1 => new(
+                    Segment_2IntersectionKind.Point,
+                    Point_2.Create(value.AX, value.AY),
+                    default),
+                2 => new(
+                    Segment_2IntersectionKind.Segment,
+                    default,
+                    Segment_2.Create(
+                        Point_2.Create(value.AX, value.AY),
+                        Point_2.Create(value.BX, value.BY))),
+                _ => throw new CgalUnknownResultException(
+                    $"Native CGAL intersection returned undeclared alternative tag {value.Tag}."),
+            }
+            """;
         return new Method("FromNative", ReturnType(new DataType("Segment_2Intersection"))).Internal.Static
             .AddParameter(Parameter(new DataType("Segment_2_Intersection_Transport"), "value"))
-            .AddStatement(new CustomExpression(switchExpression).Return);
+            .AddStatement(new CustomExpression(switchExpression.Replace("\r\n", "\n", StringComparison.Ordinal)).Return);
     }
 
     private static Method CreateKernelMethod(

@@ -5,6 +5,8 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
+using System.Collections.ObjectModel;
+
 namespace TedToolkit.CppBindings.Generator.Semantics;
 
 /// <summary>
@@ -45,18 +47,16 @@ public sealed class BindingProviderModel
         ArgumentNullException.ThrowIfNull(nativeExports);
         ArgumentException.ThrowIfNullOrWhiteSpace(managedSourceStemEmitter);
         ArgumentException.ThrowIfNullOrWhiteSpace(nativeSourceStemEmitter);
-        Declarations = Array.AsReadOnly(declarations.ToArray());
-        Enums = Array.AsReadOnly(enums.ToArray());
+        Declarations = Copy(declarations);
+        Enums = Copy(enums);
         EmissionProfile = emissionProfile.Snapshot();
-        ManagedSources = Array.AsReadOnly(managedSources.ToArray());
-        NativeSources = Array.AsReadOnly(nativeSources.ToArray());
-        NativeExports = Array.AsReadOnly(nativeExports.ToArray());
+        ManagedSources = Copy(managedSources);
+        NativeSources = Copy(nativeSources);
+        NativeExports = Copy(nativeExports);
         ManagedSourceStemEmitter = managedSourceStemEmitter;
         NativeSourceStemEmitter = nativeSourceStemEmitter;
         NativeProject = nativeProject;
-        FiniteProfileApis = Array.AsReadOnly((finiteProfileApis ?? [])
-            .Select(SnapshotFiniteProfileApi)
-            .ToArray());
+        FiniteProfileApis = Copy((finiteProfileApis ?? []).Select(SnapshotFiniteProfileApi));
     }
 
     /// <summary>
@@ -115,28 +115,20 @@ public sealed class BindingProviderModel
         return new(
             source.ManagedRelativePath,
             source.NativeRelativePath,
-            Array.AsReadOnly(source.Statuses.Select(static value => value with
+            Copy(source.Statuses.Select(static value => value with { Members = Copy(value.Members), })),
+            Copy(source.ValueTypes.Select(static value => value with { Fields = Copy(value.Fields), })),
+            Copy(source.Owners),
+            Copy(source.OwnedResults),
+            Copy(source.CompositeResults.Select(static value => value with
             {
-                Members = Array.AsReadOnly(value.Members.ToArray()),
-            }).ToArray()),
-            Array.AsReadOnly(source.ValueTypes.Select(static value => value with
-            {
-                Fields = Array.AsReadOnly(value.Fields.ToArray()),
-            }).ToArray()),
-            Array.AsReadOnly(source.Owners.ToArray()),
-            Array.AsReadOnly(source.OwnedResults.ToArray()),
-            Array.AsReadOnly(source.CompositeResults.Select(static value => value with
-            {
-                Fields = Array.AsReadOnly(value.Fields.ToArray()),
-                ComputedProperties = value.ComputedProperties is null
-                    ? null
-                    : Array.AsReadOnly(value.ComputedProperties.ToArray()),
-            }).ToArray()),
-            Array.AsReadOnly(source.Operations.Select(SnapshotOperation).ToArray()),
+                Fields = Copy(value.Fields),
+                ComputedProperties = value.ComputedProperties is null ? null : Copy(value.ComputedProperties),
+            })),
+            Copy(source.Operations.Select(SnapshotOperation)),
             source.NativePreamble,
             source.NativeUnknownExceptionMessage,
-            Array.AsReadOnly(source.NativeExportOrder.ToArray()),
-            Array.AsReadOnly(source.AdditionalNativeExports.ToArray())) { HeaderProfile = source.HeaderProfile?.Snapshot(), };
+            Copy(source.NativeExportOrder),
+            Copy(source.AdditionalNativeExports)) { HeaderProfile = source.HeaderProfile?.Snapshot(), };
     }
 
     private static BindingFiniteOperationDefinition SnapshotOperation(BindingFiniteOperationDefinition source)
@@ -144,34 +136,18 @@ public sealed class BindingProviderModel
         ArgumentNullException.ThrowIfNull(source);
         return source switch
         {
-            BindingBufferOwnerOperationDefinition value => value with
-            {
-                Buffers = Array.AsReadOnly(value.Buffers.ToArray()),
-            },
-            BindingCompositeOperationDefinition value => value with
-            {
-                Owners = Array.AsReadOnly(value.Owners.ToArray()),
-                Values = Array.AsReadOnly(value.Values.ToArray()),
-            },
-            BindingOwnedOperationDefinition value => value with
-            {
-                Owners = Array.AsReadOnly(value.Owners.ToArray()),
-                Values = Array.AsReadOnly(value.Values.ToArray()),
-            },
-            BindingScalarOperationDefinition value => value with
-            {
-                Owners = Array.AsReadOnly(value.Owners.ToArray()),
-                Values = Array.AsReadOnly(value.Values.ToArray()),
-            },
-            BindingFreeFunctionDefinition value => value with
-            {
-                Parameters = Array.AsReadOnly(value.Parameters.ToArray()),
-            },
-            BindingTwoPhaseOperationDefinition value => value with
-            {
-                Buffers = Array.AsReadOnly(value.Buffers.ToArray()),
-            },
+            BindingBufferOwnerOperationDefinition value => value with { Buffers = Copy(value.Buffers), },
+            BindingCompositeOperationDefinition value => value with { Owners = Copy(value.Owners), Values = Copy(value.Values), },
+            BindingOwnedOperationDefinition value => value with { Owners = Copy(value.Owners), Values = Copy(value.Values), },
+            BindingScalarOperationDefinition value => value with { Owners = Copy(value.Owners), Values = Copy(value.Values), },
+            BindingFreeFunctionDefinition value => value with { Parameters = Copy(value.Parameters), },
+            BindingTwoPhaseOperationDefinition value => value with { Buffers = Copy(value.Buffers), },
             _ => throw new ArgumentException($"Unsupported finite operation '{source.GetType().Name}'.", nameof(source)),
         };
+    }
+
+    private static ReadOnlyCollection<T> Copy<T>(IEnumerable<T> source)
+    {
+        return Array.AsReadOnly(source.ToArray());
     }
 }

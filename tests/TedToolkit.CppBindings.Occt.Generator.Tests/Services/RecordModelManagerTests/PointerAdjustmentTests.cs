@@ -5,8 +5,8 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
+using TedToolkit.CppBindings.Generator.Clang;
 using TedToolkit.CppBindings.Generator.Semantics;
-using TedToolkit.CppBindings.Occt.Generator.Services;
 
 namespace TedToolkit.CppBindings.Occt.Generator.Tests.Services.RecordModelManagerTests;
 
@@ -22,7 +22,7 @@ internal sealed class PointerAdjustmentTests
     [Test]
     public async Task Should_use_identity_for_one_non_virtual_base_Async()
     {
-        var result = RecordModelManager.GetPointerAdjustmentKind(1, false, 0);
+        var result = ClangRecordModelBuilder.GetPointerAdjustmentKind(1, false, 0);
 
         await Assert.That(result).IsEqualTo(PointerAdjustmentKind.Identity);
     }
@@ -43,7 +43,7 @@ internal sealed class PointerAdjustmentTests
         bool isVirtual,
         uint virtualBaseCount)
     {
-        var result = RecordModelManager.GetPointerAdjustmentKind(
+        var result = ClangRecordModelBuilder.GetPointerAdjustmentKind(
             directBaseCount,
             isVirtual,
             virtualBaseCount);

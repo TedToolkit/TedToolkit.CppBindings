@@ -1278,6 +1278,171 @@ internal sealed class GenerateAsyncTest
         await LayoutTests.AssertCompiledStorageAsync(code, Probe).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Verifies const methods on <c>Owned&lt;T&gt;</c> records emit both owning and borrowed
+    /// <c>this in T self</c> extension overloads while non-const methods remain owning-only.
+    /// </summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Test]
+    public async Task Should_generate_owning_and_borrowed_overloads_for_owned_const_methods_Async()
+    {
+        var voidType = new TypeModel() { CppTypeName = "void", CSharpPInvokeType = DataType.Void, CSharpPublicType = DataType.Void, };
+        var trsfRecord = CreateSimpleRecord("gp_Trsf", NativeObjectKind.Value);
+        var trsfRefType = CreateConstRefType("gp_Trsf");
+        var locationRecord = CreateSimpleRecord(
+            "TopLoc_Location",
+            NativeObjectKind.Owned,
+            [
+                CreateTestMethod("Transformation", trsfRefType, isConst: true),
+                CreateTestMethod("Reset", voidType, isConst: false),
+                CreateTestMethod(
+                    "Transformation",
+                    trsfRefType,
+                    isConst: false,
+                    isStatic: true,
+                    parameters: [new() { DescriptionItems = [], Name = "other", Type = CreateConstRefType("TopLoc_Location"), },]),
+            ]);
+
+        var (trsfCode, locationCode) = await GeneratePairAsync(trsfRecord, locationRecord).ConfigureAwait(false);
+
+        await Assert.That(locationCode.Split("public static ref readonly gp_Trsf Transformation(", StringSplitOptions.None).Length - 1)
+            .IsEqualTo(2);
+        await Assert.That(locationCode).Contains("this global::TedToolkit.CppBindings.Owned<TopLoc_Location> self");
+        await Assert.That(locationCode).Contains("this in TopLoc_Location self");
+        await Assert.That(locationCode.Split("public static void Reset(", StringSplitOptions.None).Length - 1)
+            .IsEqualTo(1);
+        await Assert.That(locationCode).Contains("fixed (TopLoc_Location* selfPointer = &self)");
+        await Assert.That(locationCode.Split("GC.KeepAlive(self);", StringSplitOptions.None).Length - 1).IsEqualTo(2);
+
+        const string Probe = """
+            namespace LayoutProbe
+            {
+                internal static unsafe class NativeApi { internal static nint GetFunction(int index) => 0; }
+                public static class Probe
+                {
+                    public static bool Check() => true;
+                    public static ref readonly gp_Trsf CallBorrowed(in TopLoc_Location location) => ref location.Transformation();
+                    public static ref readonly gp_Trsf CallOwned(global::TedToolkit.CppBindings.Owned<TopLoc_Location> location) => ref location.Transformation();
+                }
+            }
+            """;
+        await LayoutTests.AssertCompiledStorageAsync(trsfCode + "\n" + locationCode, Probe, "LayoutProbe.TopLoc_Location")
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Verifies const methods on an <c>Owned&lt;T&gt;</c> base record emit a concrete
+    /// <c>this in Base self</c> borrowed overload (avoiding CS8338 on generic <c>in</c> receivers).
+    /// </summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Test]
+    public async Task Should_generate_concrete_borrowed_in_overload_for_owned_base_const_methods_Async()
+    {
+        var boolType = new TypeModel() { CppTypeName = "bool", CSharpPInvokeType = DataType.Bool, CSharpPublicType = DataType.Bool, };
+        var baseRecord = CreateSimpleRecord("TopoDS_Shape", NativeObjectKind.Owned, [CreateTestMethod("IsNull", boolType, isConst: true),]);
+        var derivedRecord = CreateSimpleRecord(
+            "TopoDS_Face",
+            NativeObjectKind.Owned,
+            bases: [new() { Base = baseRecord, IsPublic = true, IsVirtual = false, PointerAdjustment = PointerAdjustmentKind.Identity, },]);
+
+        var (baseCode, derivedCode) = await GeneratePairAsync(baseRecord, derivedRecord).ConfigureAwait(false);
+
+        await Assert.That(baseCode).Contains("public static bool IsNull<");
+        await Assert.That(baseCode).Contains("this global::TedToolkit.CppBindings.Owned<TReceiver> self");
+        await Assert.That(baseCode).Contains("public static bool IsNull(");
+        await Assert.That(baseCode).Contains("this in TopoDS_Shape self");
+        await Assert.That(baseCode).DoesNotContain("this in TReceiver self");
+
+        const string Probe = """
+            namespace LayoutProbe
+            {
+                internal static unsafe class NativeApi { internal static nint GetFunction(int index) => 0; }
+                public static class Probe
+                {
+                    public static bool Check() => true;
+                    public static bool CallBorrowed(in TopoDS_Shape shape) => shape.IsNull();
+                    public static bool CallOwnedDerived(global::TedToolkit.CppBindings.Owned<TopoDS_Face> face) => face.IsNull();
+                }
+            }
+            """;
+        await LayoutTests.AssertCompiledStorageAsync(baseCode + "\n" + derivedCode, Probe, "LayoutProbe.TopoDS_Shape")
+            .ConfigureAwait(false);
+    }
+
+    private static RecordModel CreateSimpleRecord(
+        string name,
+        NativeObjectKind objectKind,
+        MethodModel[]? methods = null,
+        BaseRelationModel[]? bases = null)
+    {
+        var record = new RecordModel()
+        {
+            DescriptionItems = [],
+            Bases = bases ?? Array.Empty<BaseRelationModel>(),
+            FieldModels = [],
+            IsAbstract = false,
+            UsesIntrusiveReferenceCounting = false,
+            MethodModels = methods ?? Array.Empty<MethodModel>(),
+            ObjectKind = objectKind,
+            Size = 8,
+            Alignment = 8,
+            SourceHeader = name + ".hxx",
+            Type = new() { CppTypeName = name, CSharpPInvokeType = new(name), CSharpPublicType = new(name), },
+        };
+        NativeExportNameBuilder.Assign(record);
+        return record;
+    }
+
+    private static MethodModel CreateTestMethod(
+        string name,
+        TypeModel returnType,
+        bool isConst,
+        bool isStatic = false,
+        ParameterModel[]? parameters = null)
+    {
+        return new()
+        {
+            DescriptionItems = [],
+            ReturnTypeDescriptionItems = [],
+            IsConst = isConst,
+            IsStatic = isStatic,
+            MethodName = name,
+            NoExceptions = true,
+            Parameters = parameters ?? Array.Empty<ParameterModel>(),
+            ReturnType = returnType,
+            Type = MethodModelType.NORMAL,
+        };
+    }
+
+    private static TypeModel CreateConstRefType(string typeName)
+    {
+        return new()
+        {
+            CppTypeName = $"const {typeName} &",
+            CppValueTypeName = typeName,
+            CSharpPInvokeType = new DataType(typeName).Pointer,
+            CSharpPublicType = new DataType(typeName).RefReadonly,
+            IsRecord = true,
+            Transport = new(true, [new(TypeIndirectionKind.LValueReference, IsConstQualified: false),]),
+        };
+    }
+
+    private static async Task<(string First, string Second)> GeneratePairAsync(RecordModel first, RecordModel second)
+    {
+        var catalog = new Dictionary<string, RecordModel>(StringComparer.Ordinal)
+        {
+            [first.Type.CppTypeName] = first,
+            [second.Type.CppTypeName] = second,
+        };
+        var indices = CreateFunctionIndices(first, second);
+        var options = CreateOptions("LayoutProbe");
+        var firstCode = await OcctEmitterFactory.Managed(first, options, catalog, indices)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+        var secondCode = await OcctEmitterFactory.Managed(second, options, catalog, indices)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+        return (firstCode, secondCode);
+    }
+
     private static IOptions<OcctGenerationOptions> CreateOptions(
         string cSharpNamespace = "TedToolkit.CppBindings.Occt",
         bool isInternal = false)
