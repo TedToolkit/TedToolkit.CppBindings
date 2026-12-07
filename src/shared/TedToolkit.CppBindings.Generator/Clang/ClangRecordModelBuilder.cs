@@ -5,9 +5,6 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using System.Text;
-using System.Text.RegularExpressions;
-
 using ClangSharp;
 using ClangSharp.Interop;
 
@@ -19,18 +16,15 @@ namespace TedToolkit.CppBindings.Generator.Clang;
 /// <summary>
 /// Builds and caches normalized <see cref="RecordModel"/> and <see cref="EnumModel"/> graphs from parsed Clang AST declarations.
 /// </summary>
-/// <param name="resolver">The Clang type resolver.</param>
-/// <param name="policy">Optional library-specific projection policy.</param>
-public sealed class ClangRecordModelBuilder(
-    ClangTypeResolver resolver,
-    ClangRecordPolicy? policy = null)
+public sealed class ClangRecordModelBuilder
 {
-    private static readonly Regex RefQualifierRegex = new(
-        @"\)\s*(?:const\s*)?(?:volatile\s*)?(&&|&)(?:\s*noexcept)?$");
+    private readonly ClangTypeResolver _resolver;
 
-    private readonly ClangTypeResolver _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+    private readonly ClangRecordPolicy _policy;
 
-    private readonly ClangRecordPolicy _policy = policy ?? new();
+    private readonly ClangHeaderCollector _headers;
+
+    private readonly ClangMethodProjector _methods;
 
     private readonly List<EnumModel> _enumModels = [];
 
@@ -38,15 +32,24 @@ public sealed class ClangRecordModelBuilder(
 
     private readonly Dictionary<CXCursor, RecordModel> _recordNames = [];
 
-    private readonly Dictionary<string, byte[]> _sourceFiles = new(StringComparer.OrdinalIgnoreCase);
-
     private readonly List<string> _unsupportedDeclarations = [];
-
-    private Dictionary<string, string>? _unixHeaderOwners;
 
     private bool _managedTemplateReferencesFinalized;
 
     private RecordModel[] _managedRecords = [];
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ClangRecordModelBuilder"/> class.
+    /// </summary>
+    /// <param name="resolver">The Clang type resolver.</param>
+    /// <param name="policy">Optional library-specific projection policy.</param>
+    public ClangRecordModelBuilder(ClangTypeResolver resolver, ClangRecordPolicy? policy = null)
+    {
+        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _policy = policy ?? new();
+        _headers = new(_policy);
+        _methods = new(_policy, IsDefined, ToModel);
+    }
 
     /// <summary>
     /// Gets deterministic admission diagnostics for the completed managed declaration graph.
@@ -66,7 +69,7 @@ public sealed class ClangRecordModelBuilder(
     {
         get
         {
-            ShareHeaderRequirements();
+            ClangHeaderCollector.ShareHeaderRequirements(_recordNames.Values);
             return _recordNames.Values.Where(static record =>
                 (record.IsPubliclyAccessible || record.IsRequiredDependency)
                 && record.IsClosedTemplateSpecialization
@@ -123,7 +126,8 @@ public sealed class ClangRecordModelBuilder(
     public RecordModel Add(CXXRecordDecl record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        record = UnwrapRecord(record.Definition!);
+        record = TryUnwrapRecord(record.Definition)
+            ?? throw new NotSupportedException($"Can't unwrap handle specialization ({record.TypeForDecl.AsString})");
 
         var key = record.CanonicalDecl.Handle;
         if (_recordNames.TryGetValue(key, out var existing))
@@ -139,14 +143,10 @@ public sealed class ClangRecordModelBuilder(
             throw new NotSupportedException($"Can't get size of type ({record.TypeForDecl.AsString})");
         }
 
-        record.Location.GetFileLocation(out var file, out _, out _, out _);
-        var projectedType = ApplyRequiredHeaders(
-            _resolver.Resolve(record.TypeForDecl).Type,
-            record.TypeForDecl);
-        var templateProjection = ClangTemplateProjectionHelper.CreateProjection(
-            record,
-            _resolver,
-            IsHandleSpecialization);
+        var sourcePath = record.Handle.GetLocationPath();
+        var projectedType = _resolver.Resolve(record.TypeForDecl).Type;
+        projectedType.RequiredHeaders = _headers.GetRequiredHeaders(record.TypeForDecl);
+        var templateProjection = ClangTemplateProjectionHelper.CreateProjection(record, _resolver, IsHandleSpecialization);
         if (templateProjection is not null)
         {
             projectedType.CSharpPInvokeType = new(templateProjection.ClosedTypeName);
@@ -159,7 +159,7 @@ public sealed class ClangRecordModelBuilder(
             IsPubliclyAccessible = IsPubliclyAccessible(record),
             IsClosedTemplateSpecialization = IsClosedTemplateSpecialization(record),
             DescriptionItems = commentProjection.DescriptionItems,
-            SourceHeader = GetNativeHeader(record, file.Name.CString),
+            SourceHeader = _headers.GetNativeHeader(record, sourcePath),
             Type = projectedType,
             Size = size,
             Alignment = clang.Type_getAlignOf(type),
@@ -173,35 +173,23 @@ public sealed class ClangRecordModelBuilder(
 
         var libraryIncludeRoot = _policy.GetLibraryIncludeRoot?.Invoke();
         var isLibraryType = !string.IsNullOrEmpty(libraryIncludeRoot)
-            && file.Name.CString.Contains(libraryIncludeRoot, StringComparison.InvariantCulture);
+            && sourcePath.Contains(libraryIncludeRoot, StringComparison.InvariantCulture);
         var fieldFilter = _policy.FieldFilter;
 
         result.FieldModels = record.Fields
             .Where(field => (isLibraryType || field.Access is CX_CXXAccessSpecifier.CX_CXXPublic)
                 && (fieldFilter is null || fieldFilter(field))
                 && IsDefined(field.Type)
-                && HasProvedFieldStorage(result, field))
-            .Select(field => ToModel(field, record, templateProjection))
+                && ClangFieldProjector.HasProvedStorage(result, field, _unsupportedDeclarations))
+            .Select(field => ClangFieldProjector.Project(field, record, templateProjection, ToModel))
             .ToArray();
         if (result.TemplateProjection is not null && !ClangTemplateProjectionHelper.HasGenericPhysicalLayout(result))
         {
             ClangTemplateProjectionHelper.KeepClosed(result);
         }
 
-        result.MethodModels = record.Methods
-            .Where(method => ShouldIncludeMethod(method, record.IsAbstract))
-            .GroupBy(GetMethodSignatureKey)
-            .Select(static methods => methods
-                .OrderBy(GetConstQualificationWeight)
-                .First())
-            .Select(ToModel)
-            .SelectMany(ExpandDefaultArgumentOverloads)
-            .GroupBy(GetProjectedMethodSignatureKey)
-            .Select(SelectProjectedOverload)
-            .Where(method => IsInstantiableTemplateMember(record, result.Type.CppTypeName, method))
-            .ToArray();
-
-        result.NativeRequiredHeaders = GetNativeRequiredHeaders(record);
+        result.MethodModels = _methods.ProjectMethods(record, result.Type.CppTypeName);
+        result.NativeRequiredHeaders = _headers.GetNativeRequiredHeaders(record);
         result.NativeDependencyRecords = GetNativeDependencyRecords(record);
         if (result.TemplateProjection is { } projection && record is ClassTemplateSpecializationDecl specialization)
         {
@@ -217,7 +205,6 @@ public sealed class ClangRecordModelBuilder(
 
         result.UsesAllocatorPlacementNew = record.Methods.Any(static method =>
             method.Name is "operator new" && method.Parameters.Count is 2);
-
         result.Bases = record.Bases
             .Where(baseSpecifier => isLibraryType
                 || clang.getCXXAccessSpecifier(baseSpecifier.Handle) is CX_CXXAccessSpecifier.CX_CXXPublic)
@@ -226,7 +213,6 @@ public sealed class ClangRecordModelBuilder(
         result.UsesIntrusiveReferenceCounting = !string.IsNullOrEmpty(_policy.IntrusiveRootCppTypeName)
             && DerivesFromType(record, _policy.IntrusiveRootCppTypeName, []);
         NativeExportNameBuilder.Assign(result);
-
         return result;
     }
 
@@ -234,6 +220,7 @@ public sealed class ClangRecordModelBuilder(
     /// Projects and registers a C++ enum declaration.
     /// </summary>
     /// <param name="declaration">The Clang enum declaration.</param>
+    /// <exception cref="NotSupportedException">The enum underlying type is unsupported.</exception>
     public void Add(EnumDecl declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -242,23 +229,26 @@ public sealed class ClangRecordModelBuilder(
             return;
         }
 
-        _enumModels.Add(CreateEnumModel(declaration));
-    }
-
-    private void ShareHeaderRequirements()
-    {
-        foreach (var models in _recordNames.Values.GroupBy(static model => model.SourceHeader, StringComparer.Ordinal))
+        if (declaration.IntegerType.CanonicalType is not BuiltinType builtinType)
         {
-            var requiredHeaders = models
-                .SelectMany(static model => model.NativeRequiredHeaders)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            foreach (var model in models)
-            {
-                model.NativeRequiredHeaders = requiredHeaders;
-            }
+            throw new NotSupportedException($"Unsupported enum underlying type ({declaration.IntegerType.AsString})");
         }
+
+        _enumModels.Add(new()
+        {
+            DescriptionItems = declaration.ToCommentProjection().DescriptionItems,
+            Name = declaration.QualifiedName.ToValidCSharpName(),
+            SourceType = declaration.QualifiedName,
+            UnderlyingType = builtinType.ToDataType(),
+            Members = declaration.Enumerators.Select(static enumConstant => new EnumMemberModel()
+            {
+                DescriptionItems = enumConstant.ToCommentProjection().DescriptionItems,
+                Name = enumConstant.Name,
+                Value = enumConstant.IsUnsigned
+                    ? enumConstant.UnsignedInitVal.ToLiteral()
+                    : enumConstant.InitVal.ToLiteral(),
+            }).ToArray(),
+        });
     }
 
     private void FinalizeManagedTemplateReferences()
@@ -273,25 +263,6 @@ public sealed class ClangRecordModelBuilder(
         ManagedHandleCycles.Mark(records);
         _managedRecords = records;
         ClangTemplateProjectionHelper.FinalizeReferences(records);
-    }
-
-    private bool HasProvedFieldStorage(RecordModel record, FieldDecl field)
-    {
-        if ((!field.IsBitField && field.Type.CanonicalType is not ReferenceType) || IsMsvcX64(field, out var triple))
-        {
-            return true;
-        }
-
-        _unsupportedDeclarations.Add($"field {field.Name} in {record.Type.CppTypeName}: storage is not proved for "
-            + $"{triple}; field omitted from the managed projection.");
-        return false;
-    }
-
-    private static bool IsMsvcX64(FieldDecl field, out string triple)
-    {
-        using var target = field.TranslationUnit.Handle.TargetInfo;
-        triple = target.Triple.CString;
-        return target.PointerWidth == 64 && triple.Contains("windows-msvc", StringComparison.Ordinal);
     }
 
     private RecordModel[] GetNativeDependencyRecords(CXXRecordDecl record)
@@ -362,38 +333,94 @@ public sealed class ClangRecordModelBuilder(
         }
 
         AddTemplateTypeDependencies(dependency, dependencies, visitedTypes);
-
-        if (TryUnwrapRecord(dependency) is not { } unwrappedDependency
-            || !HasDefinedTemplateArguments(unwrappedDependency)
-            || (!IsPubliclyAccessible(unwrappedDependency)
-                && !HasPublicTemplateArguments(unwrappedDependency)))
+        if (TryUnwrapRecord(dependency) is not { } unwrapped
+            || !HasDefinedTemplateArguments(unwrapped)
+            || (!IsPubliclyAccessible(unwrapped) && !HasPublicTemplateArguments(unwrapped)))
         {
             return;
         }
 
-        var dependencyModel = Add(unwrappedDependency);
+        var dependencyModel = Add(unwrapped);
         dependencyModel.IsRequiredDependency = true;
         _ = dependencies.Add(dependencyModel);
     }
 
-    private static bool HasDefinedTemplateArguments(CXXRecordDecl record)
+    private TypeModel ToModel(ClangSharp.Type type)
     {
-        if (record is not ClassTemplateSpecializationDecl specialization)
+        var result = _resolver.Resolve(type);
+        if (result.Decl is { } recordDecl)
+        {
+            result.Type.ReferencedRecord = Add(recordDecl);
+        }
+
+        if (result.Enum is { } enumDecl)
+        {
+            Add(enumDecl);
+        }
+
+        result.Type.RequiredHeaders = _headers.GetRequiredHeaders(type);
+        return result.Type;
+    }
+
+    private BaseRelationModel CreateBaseRelation(CXXRecordDecl record, CXXBaseSpecifier baseSpecifier)
+    {
+        var baseRecord = baseSpecifier.Type.AsCXXRecordDecl?.Definition
+            ?? throw new NotSupportedException($"Can't resolve base of '{record.TypeForDecl.AsString}'.");
+        return new()
+        {
+            Base = Add(baseRecord),
+            IsVirtual = baseSpecifier.IsVirtual,
+            IsPublic = clang.getCXXAccessSpecifier(baseSpecifier.Handle) is CX_CXXAccessSpecifier.CX_CXXPublic,
+            PointerAdjustment = GetPointerAdjustmentKind(record.Bases.Count, baseSpecifier.IsVirtual, record.NumVBases),
+        };
+    }
+
+    private bool IsDefined(ClangSharp.Type type)
+    {
+        var addingType = type.CanonicalType.GetAddingType()?.CanonicalType;
+        if (addingType is null
+            || IsAnonymousTypeName(type.CanonicalType.AsString)
+            || IsAnonymousTypeName(addingType.AsString)
+            || !ClangTypeExtensions.IsSupportedBuiltinKind(addingType.Kind))
+        {
+            return false;
+        }
+
+        if (addingType is BuiltinType)
         {
             return true;
         }
 
-        foreach (var argument in specialization.TemplateArgs.Where(static argument =>
-                     argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type))
+        return addingType.TryGetEnumDecl(out var enumDeclaration)
+            ? IsPubliclyAccessible(enumDeclaration)
+            : TryUnwrapRecord(addingType.AsCXXRecordDecl?.Definition) is { } record && IsPubliclyAccessible(record);
+    }
+
+    private CXXRecordDecl? TryUnwrapRecord(CXXRecordDecl? record)
+    {
+        if (record is null
+            || (record.Definition ?? record) is not ClassTemplateSpecializationDecl specialization
+            || !IsHandleSpecialization(specialization))
         {
-            var argumentRecord = argument.AsType.GetAddingType()?.AsCXXRecordDecl;
-            if (argumentRecord is not null && argumentRecord.Definition is null)
-            {
-                return false;
-            }
+            return record;
         }
 
-        return true;
+        return specialization.TryGetHandleElementType(_policy.IntrusiveHandlePrefixes, out var elementType)
+            ? elementType.AsCXXRecordDecl?.Definition
+            : null;
+    }
+
+    private bool IsHandleSpecialization(ClassTemplateSpecializationDecl record)
+    {
+        return ClangCursorExtensions.MatchesPrefix(record.TypeForDecl.AsString, _policy.IntrusiveHandlePrefixes);
+    }
+
+    private static bool HasDefinedTemplateArguments(CXXRecordDecl record)
+    {
+        return record is not ClassTemplateSpecializationDecl specialization
+            || specialization.TemplateArgs
+                .Where(static a => a.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
+                .All(static a => a.AsType.GetAddingType()?.AsCXXRecordDecl is not { Definition: null, });
     }
 
     private static bool HasPublicTemplateArguments(CXXRecordDecl record)
@@ -443,43 +470,10 @@ public sealed class ClangRecordModelBuilder(
 
     private static bool IsClosedTemplateSpecialization(CXXRecordDecl record)
     {
-        if (record is not ClassTemplateSpecializationDecl specialization)
-        {
-            return true;
-        }
-
-        return specialization.TemplateArgs.Any(static argument =>
-            argument.Kind is not CXTemplateArgumentKind.CXTemplateArgumentKind_Type
-            || argument.AsType.CanonicalType.Kind is not CXTypeKind.CXType_Void);
-    }
-
-    private string[] GetNativeRequiredHeaders(CXXRecordDecl record)
-    {
-        var headers = new HashSet<string>(StringComparer.Ordinal);
-        _policy.CollectExtraRequiredHeaders?.Invoke(record, headers);
-        if (record is ClassTemplateSpecializationDecl specialization)
-        {
-            foreach (var argument in specialization.TemplateArgs)
-            {
-                CollectRequiredHeaders(argument, headers, [], []);
-            }
-        }
-
-        foreach (var field in record.Fields)
-        {
-            headers.UnionWith(GetRequiredHeaders(field.Type));
-        }
-
-        foreach (var method in record.Methods)
-        {
-            headers.UnionWith(GetRequiredHeaders(method.ReturnType));
-            foreach (var parameter in method.Parameters)
-            {
-                headers.UnionWith(GetRequiredHeaders(parameter.Type));
-            }
-        }
-
-        return headers.Order(StringComparer.Ordinal).ToArray();
+        return record is not ClassTemplateSpecializationDecl specialization
+            || specialization.TemplateArgs.Any(static argument =>
+                argument.Kind is not CXTemplateArgumentKind.CXTemplateArgumentKind_Type
+                || argument.AsType.CanonicalType.Kind is not CXTypeKind.CXType_Void);
     }
 
     private static bool IsPubliclyAccessible(CXXRecordDecl record)
@@ -512,10 +506,7 @@ public sealed class ClangRecordModelBuilder(
             && declaration.Handle.HasPublicAccessChain();
     }
 
-    private static bool DerivesFromType(
-        CXXRecordDecl record,
-        string rootCppTypeName,
-        HashSet<CXCursor> visited)
+    private static bool DerivesFromType(CXXRecordDecl record, string rootCppTypeName, HashSet<CXCursor> visited)
     {
         record = record.Definition ?? record;
         if (!visited.Add(record.CanonicalDecl.Handle))
@@ -523,799 +514,15 @@ public sealed class ClangRecordModelBuilder(
             return false;
         }
 
-        if (string.Equals(record.TypeForDecl.CanonicalType.AsString, rootCppTypeName, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return record.Bases.Any(baseSpecifier =>
-            baseSpecifier.Type.AsCXXRecordDecl is { } baseRecord
-            && DerivesFromType(baseRecord, rootCppTypeName, visited));
-    }
-
-    private BaseRelationModel CreateBaseRelation(CXXRecordDecl record, CXXBaseSpecifier baseSpecifier)
-    {
-        var baseRecord = baseSpecifier.Type.AsCXXRecordDecl?.Definition
-                         ?? throw new NotSupportedException(
-                             $"Can't resolve base of '{record.TypeForDecl.AsString}'.");
-        return new()
-        {
-            Base = Add(baseRecord),
-            IsVirtual = baseSpecifier.IsVirtual,
-            IsPublic = clang.getCXXAccessSpecifier(baseSpecifier.Handle)
-                is CX_CXXAccessSpecifier.CX_CXXPublic,
-            PointerAdjustment = GetPointerAdjustmentKind(
-                record.Bases.Count,
-                baseSpecifier.IsVirtual,
-                record.NumVBases),
-        };
-    }
-
-    private TypeModel ToModel(ClangSharp.Type type)
-    {
-        var result = _resolver.Resolve(type);
-
-        if (result.Decl is { } recordDecl)
-        {
-            result.Type.ReferencedRecord = Add(recordDecl);
-        }
-
-        if (result.Enum is { } enumDecl)
-        {
-            Add(enumDecl);
-        }
-
-        return ApplyRequiredHeaders(result.Type, type);
-    }
-
-    private TypeModel ApplyRequiredHeaders(TypeModel typeModel, ClangSharp.Type type)
-    {
-        typeModel.RequiredHeaders = GetRequiredHeaders(type);
-        return typeModel;
-    }
-
-    private IReadOnlyList<string> GetRequiredHeaders(ClangSharp.Type type)
-    {
-        var headers = new HashSet<string>(StringComparer.Ordinal);
-        var visitedTypes = new HashSet<CXType>();
-        var visitedDecls = new HashSet<CXCursor>();
-        CollectRequiredHeaders(type, headers, visitedTypes, visitedDecls);
-        return [.. headers,];
-    }
-
-    private void CollectRequiredHeaders(
-        ClangSharp.Type? type,
-        HashSet<string> headers,
-        HashSet<CXType> visitedTypes,
-        HashSet<CXCursor> visitedDecls)
-    {
-        if (type is null)
-        {
-            return;
-        }
-
-        type = type.CanonicalType;
-        if (!visitedTypes.Add(type.Handle))
-        {
-            return;
-        }
-
-        switch (type)
-        {
-            case PointerType or LValueReferenceType or RValueReferenceType:
-                CollectRequiredHeaders(type.PointeeType, headers, visitedTypes, visitedDecls);
-                return;
-
-            case TemplateSpecializationType templateSpecializationType:
-                foreach (var templateArgument in templateSpecializationType.Args)
-                {
-                    CollectRequiredHeaders(templateArgument, headers, visitedTypes, visitedDecls);
-                }
-
-                break;
-        }
-
-        if (type.TryGetEnumDecl(out var enumDecl))
-        {
-            AddHeader(enumDecl, headers, visitedDecls);
-            return;
-        }
-
-        if (type.AsCXXRecordDecl is { } declaration)
-        {
-            var recordDecl = declaration.Definition ?? declaration;
-            AddHeader(recordDecl, headers, visitedDecls);
-
-            if (recordDecl is ClassTemplateSpecializationDecl classTemplateSpecializationDecl)
-            {
-                foreach (var templateArgument in classTemplateSpecializationDecl.TemplateArgs)
-                {
-                    CollectRequiredHeaders(templateArgument, headers, visitedTypes, visitedDecls);
-                }
-            }
-        }
-    }
-
-    private void CollectRequiredHeaders(
-        TemplateArgument templateArgument,
-        HashSet<string> headers,
-        HashSet<CXType> visitedTypes,
-        HashSet<CXCursor> visitedDecls)
-    {
-        switch (templateArgument.Kind)
-        {
-            case CXTemplateArgumentKind.CXTemplateArgumentKind_Type:
-                CollectRequiredHeaders(templateArgument.AsType, headers, visitedTypes, visitedDecls);
-                break;
-
-            case CXTemplateArgumentKind.CXTemplateArgumentKind_Declaration:
-                AddHeader(templateArgument.AsDecl, headers, visitedDecls);
-                break;
-
-            case CXTemplateArgumentKind.CXTemplateArgumentKind_NullPtr:
-                CollectRequiredHeaders(templateArgument.NullPtrType, headers, visitedTypes, visitedDecls);
-                break;
-        }
-    }
-
-    private void AddHeader(Decl decl, HashSet<string> headers, HashSet<CXCursor> visitedDecls)
-    {
-        if (!visitedDecls.Add(decl.Handle))
-        {
-            return;
-        }
-
-        decl.Location.GetFileLocation(out var file, out _, out _, out _);
-        if (string.IsNullOrEmpty(file.Name.CString))
-        {
-            return;
-        }
-
-        var header = GetNativeHeader(decl, file.Name.CString);
-        _ = headers.Add(string.Equals(header, "winnt.h", StringComparison.OrdinalIgnoreCase)
-            ? "Windows.h"
-            : header);
-    }
-
-    private string GetNativeHeader(Decl declaration, string path)
-    {
-        if (_policy.RuntimeIdentifier is "linux-x64" or "osx-arm64")
-        {
-            _unixHeaderOwners ??= FindUnixHeaderOwners(declaration.TranslationUnit.Handle);
-            if (_unixHeaderOwners.TryGetValue(path, out var owner))
-            {
-                return owner;
-            }
-        }
-
-        return Path.GetFileName(path);
-    }
-
-    private unsafe Dictionary<string, string> FindUnixHeaderOwners(CXTranslationUnit unit)
-    {
-        var includeRootRaw = _policy.GetLibraryIncludeRoot?.Invoke();
-        if (string.IsNullOrEmpty(includeRootRaw))
-        {
-            return [];
-        }
-
-        var includeRoot = Path.TrimEndingDirectorySeparator(includeRootRaw);
-        var owners = new Dictionary<string, string>(StringComparer.Ordinal);
-        unit.GetInclusions((file, stack, depth, _) =>
-        {
-            using var includedFile = ((CXFile)file).Name;
-            var path = includedFile.CString;
-            if (IsLibraryHeader(path))
-            {
-                return;
-            }
-
-            // SDK internals are reached through the public library header that brought them into the translation unit.
-            for (var index = 0u; index < depth; index++)
-            {
-                stack[index].GetFileLocation(out var includingFile, out uint _, out uint _, out uint _);
-                using var includingName = includingFile.Name;
-                var includingPath = includingName.CString;
-                if (IsLibraryHeader(includingPath))
-                {
-                    owners.TryAdd(path, Path.GetFileName(includingPath));
-                    break;
-                }
-            }
-        }, default);
-        return owners;
-
-        bool IsLibraryHeader(string path)
-        {
-            return string.Equals(Path.GetDirectoryName(path), includeRoot, StringComparison.Ordinal);
-        }
-    }
-
-    private MethodModel ToModel(CXXMethodDecl method)
-    {
-        var commentProjection = method.ToCommentProjection();
-
-        return new()
-        {
-            DescriptionItems = commentProjection.DescriptionItems,
-            ReturnTypeDescriptionItems = commentProjection.ReturnTypeDescriptionItems,
-            ReturnType = ToModel(method.ReturnType),
-            ReturnSelf = IsCompoundAssignmentOperator(method),
-            MethodName = GetMethodName(method),
-            NativeMethodName = method.Name,
-            Type = GetMethodType(method),
-            Parameters = method.Parameters.Select((parameter, index) => ToModel(
-                    parameter,
-                    index,
-                    commentProjection))
-                .ToArray(),
-            OverloadPriority = method.Parameters.Count,
-            NoExceptions = IsNoExcept(method),
-            IsConst = method.IsConst,
-            IsVolatile = method.Type.AsString.Contains(" volatile", StringComparison.Ordinal),
-            RefQualifier = GetRefQualifier(method.Type.AsString),
-            IsStatic = method.IsStatic,
-        };
-    }
-
-    private static MethodModelType GetMethodType(CXXMethodDecl method)
-    {
-        return method switch
-        {
-            CXXConstructorDecl => MethodModelType.NEW,
-            CXXDestructorDecl => MethodModelType.DELETE,
-            CXXConversionDecl conversionDecl => conversionDecl.IsExplicit
-                ? MethodModelType.EXPLICIT
-                : MethodModelType.IMPLICIT,
-            _ when method.IsOverloadedOperator => MethodModelType.OPERATOR,
-            _ => MethodModelType.NORMAL,
-        };
-    }
-
-    private static string GetMethodName(CXXMethodDecl method)
-    {
-        return GetMethodType(method) switch
-        {
-            MethodModelType.NEW => "New",
-            MethodModelType.DELETE => "Delete",
-            MethodModelType.IMPLICIT => "Implicit",
-            MethodModelType.EXPLICIT => "Explicit",
-            MethodModelType.OPERATOR => method.OverloadedOperator switch
-            {
-                CX_OverloadedOperatorKind.CX_OO_Invalid => "unknown",
-                CX_OverloadedOperatorKind.CX_OO_Plus => "+",
-                CX_OverloadedOperatorKind.CX_OO_Minus => "-",
-                CX_OverloadedOperatorKind.CX_OO_Star => "*",
-                CX_OverloadedOperatorKind.CX_OO_Slash => "/",
-                CX_OverloadedOperatorKind.CX_OO_Percent => "%",
-                CX_OverloadedOperatorKind.CX_OO_Caret => "^",
-                CX_OverloadedOperatorKind.CX_OO_Amp => "&",
-                CX_OverloadedOperatorKind.CX_OO_Pipe => "|",
-                CX_OverloadedOperatorKind.CX_OO_Tilde => "~",
-                CX_OverloadedOperatorKind.CX_OO_Exclaim => "!",
-                CX_OverloadedOperatorKind.CX_OO_Less => "<",
-                CX_OverloadedOperatorKind.CX_OO_Greater => ">",
-                CX_OverloadedOperatorKind.CX_OO_PlusEqual => "+=",
-                CX_OverloadedOperatorKind.CX_OO_MinusEqual => "-=",
-                CX_OverloadedOperatorKind.CX_OO_StarEqual => "*=",
-                CX_OverloadedOperatorKind.CX_OO_SlashEqual => "/=",
-                CX_OverloadedOperatorKind.CX_OO_PercentEqual => "%=",
-                CX_OverloadedOperatorKind.CX_OO_CaretEqual => "^=",
-                CX_OverloadedOperatorKind.CX_OO_AmpEqual => "&=",
-                CX_OverloadedOperatorKind.CX_OO_PipeEqual => "|=",
-                CX_OverloadedOperatorKind.CX_OO_LessLess => "<<",
-                CX_OverloadedOperatorKind.CX_OO_GreaterGreater => ">>",
-                CX_OverloadedOperatorKind.CX_OO_LessLessEqual => "<<=",
-                CX_OverloadedOperatorKind.CX_OO_GreaterGreaterEqual => ">>=",
-                CX_OverloadedOperatorKind.CX_OO_EqualEqual => "==",
-                CX_OverloadedOperatorKind.CX_OO_ExclaimEqual => "!=",
-                CX_OverloadedOperatorKind.CX_OO_LessEqual => "<=",
-                CX_OverloadedOperatorKind.CX_OO_GreaterEqual => ">=",
-                CX_OverloadedOperatorKind.CX_OO_Spaceship => "<=>",
-                CX_OverloadedOperatorKind.CX_OO_AmpAmp => "&&",
-                CX_OverloadedOperatorKind.CX_OO_PipePipe => "||",
-                CX_OverloadedOperatorKind.CX_OO_PlusPlus => "++",
-                CX_OverloadedOperatorKind.CX_OO_MinusMinus => "--",
-                CX_OverloadedOperatorKind.CX_OO_Comma => ",",
-                CX_OverloadedOperatorKind.CX_OO_Arrow => "->",
-                CX_OverloadedOperatorKind.CX_OO_Subscript => "[]",
-                _ => throw new ArgumentOutOfRangeException(
-                    nameof(method),
-                    method.OverloadedOperator,
-                    "Unsupported overloaded operator kind."),
-            },
-            _ => method.Name.ToValidCSharpName(),
-        };
-    }
-
-    private static string GetMethodSignatureKey(CXXMethodDecl method)
-    {
-        var methodType = GetMethodType(method);
-        var parts = new List<string>() { methodType.ToString(), GetMethodName(method), };
-        if (methodType is MethodModelType.IMPLICIT or MethodModelType.EXPLICIT)
-        {
-            parts.Add(method.ReturnType.ToPInvokeDataType().ToCode());
-        }
-
-        parts.AddRange(method.Parameters.Select(static p => p.Type.ToPInvokeDataType().ToCode()));
-        return string.Join("|", parts);
-    }
-
-    private static int GetConstQualificationWeight(CXXMethodDecl method)
-    {
-        var weight = method.IsConst ? 1 : 0;
-        weight += CountConstQualifier(method.ReturnType);
-        weight += method.Parameters.Sum(static p => CountConstQualifier(p.Type));
-        return weight;
-    }
-
-    private static int CountConstQualifier(ClangSharp.Type type)
-    {
-        var count = 0;
-        for (var current = type; ;)
-        {
-            if (current.IsLocalConstQualified)
-            {
-                count++;
-                current = current.Desugar;
-                continue;
-            }
-
-            if (current is PointerType or LValueReferenceType or RValueReferenceType)
-            {
-                current = current.PointeeType;
-                continue;
-            }
-
-            break;
-        }
-
-        return count;
-    }
-
-    private static bool IsNoExcept(CXXMethodDecl method)
-    {
-        if (method.Type is not FunctionProtoType fpt)
-        {
-            return false;
-        }
-
-        return fpt.ExceptionSpecType is
-            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_BasicNoexcept
-            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_ComputedNoexcept
-            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_NoThrow
-            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_DynamicNone;
-    }
-
-    private ParameterModel ToModel(
-        ParmVarDecl parameterDecl,
-        int parameterIndex,
-        CommentProjection methodCommentProjection)
-    {
-        methodCommentProjection.ParameterDescriptionItems.TryGetValue(parameterDecl.Name, out var descriptionItems);
-        var type = ToModel(parameterDecl.Type);
-
-        return new()
-        {
-            CppDefaultValue = GetCppDefaultValue(parameterDecl),
-            DescriptionItems = descriptionItems ?? [],
-            Type = type,
-            IsPlacementAllocator = type.IsIntrusiveHandle
-                && !string.IsNullOrEmpty(_policy.PlacementAllocatorTypeHint)
-                && type.IntrusiveHandleElementCppType.Contains(
-                    _policy.PlacementAllocatorTypeHint,
-                    StringComparison.Ordinal),
-            Name = string.IsNullOrEmpty(parameterDecl.Name) ? $"value{parameterIndex}" : parameterDecl.Name,
-        };
-    }
-
-    private static IEnumerable<MethodModel> ExpandDefaultArgumentOverloads(MethodModel method)
-    {
-        yield return method;
-
-        if (method.Type is not MethodModelType.NEW)
-        {
-            yield break;
-        }
-
-        var requiredCount = method.Parameters.Count;
-        while (requiredCount > 0
-               && method.Parameters[requiredCount - 1].CppDefaultValue is not null)
-        {
-            requiredCount--;
-        }
-
-        for (var parameterCount = requiredCount; parameterCount < method.Parameters.Count; parameterCount++)
-        {
-            yield return CloneMethod(
-                method,
-                method.Parameters.Take(parameterCount).ToArray(),
-                method.Parameters.Skip(parameterCount).Select(static parameter => parameter.CppDefaultValue!).ToArray());
-        }
-    }
-
-    private static MethodModel SelectProjectedOverload(IEnumerable<MethodModel> methods)
-    {
-        var candidates = methods.ToArray();
-        var selected = candidates
-            .OrderByDescending(static method => method.OverloadPriority)
-            .First();
-        return candidates.Length > 1 || selected.NativeDefaultArguments.Count is 0
-            ? selected
-            : CloneMethod(selected, selected.Parameters, []);
-    }
-
-    private static MethodModel CloneMethod(
-        MethodModel source,
-        IReadOnlyList<ParameterModel> parameters,
-        IReadOnlyList<string> nativeDefaultArguments)
-    {
-        return new()
-        {
-            DescriptionItems = source.DescriptionItems,
-            ReturnTypeDescriptionItems = source.ReturnTypeDescriptionItems,
-            NativeDefaultArguments = nativeDefaultArguments,
-            OverloadPriority = source.OverloadPriority,
-            NativeExportName = source.NativeExportName,
-            NativeMethodName = source.NativeMethodName,
-            NoExceptions = source.NoExceptions,
-            IsConst = source.IsConst,
-            IsVolatile = source.IsVolatile,
-            RefQualifier = source.RefQualifier,
-            IsStatic = source.IsStatic,
-            ReturnType = source.ReturnType,
-            ReturnSelf = source.ReturnSelf,
-            MethodName = source.MethodName,
-            Type = source.Type,
-            Parameters = parameters,
-        };
-    }
-
-    private static string GetRefQualifier(string functionType)
-    {
-        var match = RefQualifierRegex.Match(functionType);
-        return match.Success ? match.Groups[1].Value : "";
-    }
-
-    private static string GetProjectedMethodSignatureKey(MethodModel method)
-    {
-        return string.Join("|",
-        [
-            method.Type.ToString(),
-            method.MethodName,
-            method.ReturnType.CSharpPublicType.ToCode(),
-            .. method.Parameters.Select(static parameter => parameter.Type.CSharpPublicType.ToCode()),
-        ]);
-    }
-
-    private bool IsInstantiableTemplateMember(CXXRecordDecl record, string cppTypeName, MethodModel method)
-    {
-        if (method.NativeMethodName is "operator[]"
-            && cppTypeName.StartsWith("std::shared_ptr<", StringComparison.Ordinal)
-            && record is ClassTemplateSpecializationDecl { TemplateArgs: [var element,], }
-            && element.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type
-            && element.AsType.CanonicalType is not ArrayType)
-        {
-            return false;
-        }
-
-        return _policy.IsInstantiableTemplateMember?.Invoke(record, cppTypeName, method) ?? true;
-    }
-
-    private string? GetCppDefaultValue(ParmVarDecl parameter)
-    {
-        if (parameter.DefaultArg is { } defaultArgument)
-        {
-            return ReadSourceRange(defaultArgument.Extent)?.Trim();
-        }
-
-        var parameterSource = ReadSourceRange(parameter.SourceRange);
-        if (parameterSource is null)
-        {
-            return null;
-        }
-
-        var assignmentIndex = FindDefaultAssignment(parameterSource);
-        return assignmentIndex < 0 ? null : parameterSource[(assignmentIndex + 1)..].Trim();
-    }
-
-    private string? ReadSourceRange(CXSourceRange range)
-    {
-        range.Start.GetFileLocation(out var startFile, out _, out _, out var startOffset);
-        range.End.GetFileLocation(out var endFile, out _, out _, out var endOffset);
-        var fileName = startFile.Name.CString;
-        if (string.IsNullOrEmpty(fileName)
-            || !string.Equals(fileName, endFile.Name.CString, StringComparison.OrdinalIgnoreCase)
-            || !File.Exists(fileName)
-            || endOffset <= startOffset)
-        {
-            return null;
-        }
-
-        if (!_sourceFiles.TryGetValue(fileName, out var source))
-        {
-            source = File.ReadAllBytes(fileName);
-            _sourceFiles.Add(fileName, source);
-        }
-
-        return Encoding.UTF8.GetString(source, checked((int)startOffset), checked((int)(endOffset - startOffset)))
-            .Trim();
-    }
-
-    private static int FindDefaultAssignment(string parameterSource)
-    {
-        var depth = 0;
-        for (var index = 0; index < parameterSource.Length; index++)
-        {
-            var c = parameterSource[index];
-            if (c is '(' or '[' or '{' or '<')
-            {
-                depth++;
-            }
-            else if (c is ')' or ']' or '}' or '>')
-            {
-                depth--;
-            }
-            else if (c is '=' && depth is 0
-                     && (index is 0 || parameterSource[index - 1] is not ('!' or '<' or '>' or '='))
-                     && (index + 1 >= parameterSource.Length || parameterSource[index + 1] is not '='))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
-    private FieldModel ToModel(
-        FieldDecl fieldDecl,
-        CXXRecordDecl declaringRecord,
-        TemplateProjectionModel? templateProjection)
-    {
-        var commentProjection = fieldDecl.ToCommentProjection();
-
-        var offset = fieldDecl.Handle.OffsetOfField / 8;
-        var size = clang.Type_getSizeOf(fieldDecl.Type.Handle);
-        var alignment = clang.Type_getAlignOf(fieldDecl.Type.Handle);
-        if (fieldDecl.Type.CanonicalType is ReferenceType)
-        {
-            if (!IsMsvcX64(fieldDecl, out var triple))
-            {
-                throw new NotSupportedException($"Reference member storage is not proved for target {triple}.");
-            }
-
-            // The supported MSVC x64 ABI stores references as naturally aligned addresses.
-            size = 8;
-            alignment = 8;
-        }
-
-        if (offset < 0 || size <= 0 || alignment <= 0)
-        {
-            throw new NotSupportedException(
-                $"Can't get physical layout of field ({fieldDecl.Name} in {fieldDecl.Parent?.Name})");
-        }
-
-        var templateField = ClangTemplateProjectionHelper.GetTemplateField(fieldDecl, declaringRecord, templateProjection);
-        var storageOffset = fieldDecl.IsBitField ? GetBitFieldStorageOffset(fieldDecl, declaringRecord) : offset;
-        return new()
-        {
-            BitWidth = fieldDecl.IsBitField ? fieldDecl.BitWidthValue : null,
-            BitOffset = fieldDecl.IsBitField ? checked((int)(fieldDecl.Handle.OffsetOfField - (storageOffset * 8))) : 0,
-            IsSignedBitField = fieldDecl.IsBitField && IsSignedBitField(fieldDecl),
-            IsReadOnlyBitField = fieldDecl.IsBitField && fieldDecl.Type.CanonicalType.IsLocalConstQualified,
-            CSharpTemplateType = ClangTemplateProjectionHelper.GetDirectTemplateFieldType(templateField, templateProjection),
-            CppTemplateType = templateField?.Type.AsString ?? "",
-            DescriptionItems = commentProjection.DescriptionItems,
-            Name = fieldDecl.Name,
-            Type = ToModel(fieldDecl.Type),
-            Offset = storageOffset,
-            Size = size,
-            Alignment = alignment,
-        };
-    }
-
-    private static bool IsSignedBitField(FieldDecl field)
-    {
-        var type = field.Type.CanonicalType;
-        if (type is EnumType enumeration)
-        {
-            type = enumeration.Decl.IntegerType.CanonicalType;
-        }
-
-        return type.Kind is CXTypeKind.CXType_Char_S or CXTypeKind.CXType_SChar or CXTypeKind.CXType_Short
-            or CXTypeKind.CXType_Int or CXTypeKind.CXType_Long or CXTypeKind.CXType_LongLong;
-    }
-
-    private static long GetBitFieldStorageOffset(FieldDecl field, CXXRecordDecl record)
-    {
-        if (!IsMsvcX64(field, out _))
-        {
-            throw new NotSupportedException("Bitfield allocation units are only proved for MSVC x64.");
-        }
-
-        var storageOffset = -1L;
-        var storageSize = 0L;
-        foreach (var candidate in record.Fields)
-        {
-            if (!candidate.IsBitField || candidate.BitWidthValue is 0)
-            {
-                storageOffset = -1;
-            }
-            else
-            {
-                var size = clang.Type_getSizeOf(candidate.Type.Handle);
-                var bitOffset = candidate.Handle.OffsetOfField;
-                if (storageOffset < 0 || size != storageSize
-                    || bitOffset + candidate.BitWidthValue > (storageOffset + storageSize) * 8)
-                {
-                    storageOffset = bitOffset / 8;
-                    storageSize = size;
-                }
-            }
-
-            if (candidate == field)
-            {
-                return storageOffset < 0 ? candidate.Handle.OffsetOfField / 8 : storageOffset;
-            }
-        }
-
-        throw new InvalidOperationException("Bitfield declaration is missing from its record.");
-    }
-
-    private bool IsDefined(ClangSharp.Type type)
-    {
-        var addingType = type.CanonicalType.GetAddingType()?.CanonicalType;
-        if (addingType is null
-            || IsAnonymousTypeName(type.CanonicalType.AsString)
-            || IsAnonymousTypeName(addingType.AsString)
-            || !ClangTypeExtensions.IsSupportedBuiltinKind(addingType.Kind))
-        {
-            return false;
-        }
-
-        if (addingType is BuiltinType)
-        {
-            return true;
-        }
-
-        return addingType.TryGetEnumDecl(out var enumDeclaration)
-            ? IsPubliclyAccessible(enumDeclaration)
-            : TryUnwrapRecord(addingType.AsCXXRecordDecl?.Definition) is { } record && IsPubliclyAccessible(record);
+        return string.Equals(record.TypeForDecl.CanonicalType.AsString, rootCppTypeName, StringComparison.Ordinal)
+            || record.Bases.Any(baseSpecifier =>
+                baseSpecifier.Type.AsCXXRecordDecl is { } baseRecord
+                && DerivesFromType(baseRecord, rootCppTypeName, visited));
     }
 
     private static bool IsAnonymousTypeName(string cppTypeName)
     {
         return cppTypeName.Contains("(unnamed", StringComparison.Ordinal)
                || cppTypeName.Contains("(anonymous", StringComparison.Ordinal);
-    }
-
-    private bool ShouldIncludeMethod(CXXMethodDecl method, bool isAbstract)
-    {
-        return (method is CXXConstructorDecl or CXXDestructorDecl || IsDefined(method.ReturnType))
-            && method.Parameters.All(p => ShouldIncludeParameter(p, method.IsOverloadedOperator))
-            && method.Access is CX_CXXAccessSpecifier.CX_CXXPublic
-            && !method.IsDeleted
-            && !method.IsUnavailable
-            && !method.IsInvalidDecl
-            && method.OverloadedOperator is not (CX_OverloadedOperatorKind.CX_OO_Call or CX_OverloadedOperatorKind.CX_OO_Equal)
-            && !IsOperatorNewOrDelete(method)
-            && (!isAbstract || method is not (CXXConstructorDecl or CXXDestructorDecl));
-    }
-
-    private bool ShouldIncludeParameter(ParmVarDecl parameter, bool allowUnnamed)
-    {
-        return IsDefined(parameter.Type)
-            && (allowUnnamed || !string.IsNullOrEmpty(parameter.Name))
-            && !RequiresDeletedCopyForByValuePassing(parameter.Type);
-    }
-
-    private static bool RequiresDeletedCopyForByValuePassing(ClangSharp.Type type)
-    {
-        type = type.CanonicalType;
-        while (type.IsLocalConstQualified)
-        {
-            type = type.Desugar.CanonicalType;
-        }
-
-        if (type is PointerType or LValueReferenceType or RValueReferenceType)
-        {
-            return false;
-        }
-
-        if (type.AsCXXRecordDecl?.Definition is not { } record)
-        {
-            return false;
-        }
-
-        var copyConstructors = record.Methods
-            .OfType<CXXConstructorDecl>()
-            .Where(static ctor => ctor.IsCopyConstructor)
-            .ToArray();
-        if (copyConstructors.Length is 0)
-        {
-            return record.HasUserDeclaredMoveOperation;
-        }
-
-        return !copyConstructors.Any(static ctor =>
-            ctor.Access is CX_CXXAccessSpecifier.CX_CXXPublic
-            && !ctor.IsDeleted
-            && !ctor.IsUnavailable
-            && !ctor.IsInvalidDecl);
-    }
-
-    private static bool IsOperatorNewOrDelete(CXXMethodDecl method)
-    {
-        return method.IsOverloadedOperator
-            && method.OverloadedOperator is CX_OverloadedOperatorKind.CX_OO_New
-                or CX_OverloadedOperatorKind.CX_OO_Delete
-                or CX_OverloadedOperatorKind.CX_OO_Array_New
-                or CX_OverloadedOperatorKind.CX_OO_Array_Delete;
-    }
-
-    private static bool IsCompoundAssignmentOperator(CXXMethodDecl method)
-    {
-        return method.IsOverloadedOperator
-            && method.OverloadedOperator is CX_OverloadedOperatorKind.CX_OO_PlusEqual
-                or CX_OverloadedOperatorKind.CX_OO_MinusEqual
-                or CX_OverloadedOperatorKind.CX_OO_StarEqual
-                or CX_OverloadedOperatorKind.CX_OO_SlashEqual
-                or CX_OverloadedOperatorKind.CX_OO_PercentEqual
-                or CX_OverloadedOperatorKind.CX_OO_CaretEqual
-                or CX_OverloadedOperatorKind.CX_OO_AmpEqual
-                or CX_OverloadedOperatorKind.CX_OO_PipeEqual
-                or CX_OverloadedOperatorKind.CX_OO_LessLessEqual
-                or CX_OverloadedOperatorKind.CX_OO_GreaterGreaterEqual;
-    }
-
-    private CXXRecordDecl UnwrapRecord(CXXRecordDecl record)
-    {
-        ArgumentNullException.ThrowIfNull(record);
-
-        return TryUnwrapRecord(record)
-               ?? throw new NotSupportedException(
-                   $"Can't unwrap handle specialization ({record.TypeForDecl.AsString})");
-    }
-
-    private CXXRecordDecl? TryUnwrapRecord(CXXRecordDecl? record)
-    {
-        if (record is null
-            || (record.Definition ?? record) is not ClassTemplateSpecializationDecl specialization
-            || !IsHandleSpecialization(specialization))
-        {
-            return record;
-        }
-
-        return specialization.TryGetHandleElementType(_policy.IntrusiveHandlePrefixes, out var elementType)
-            ? elementType.AsCXXRecordDecl?.Definition
-            : null;
-    }
-
-    private bool IsHandleSpecialization(ClassTemplateSpecializationDecl record)
-    {
-        return ClangCursorExtensions.MatchesPrefix(record.TypeForDecl.AsString, _policy.IntrusiveHandlePrefixes);
-    }
-
-    private static EnumModel CreateEnumModel(EnumDecl enumDecl)
-    {
-        if (enumDecl.IntegerType.CanonicalType is not BuiltinType builtinType)
-        {
-            throw new NotSupportedException($"Unsupported enum underlying type ({enumDecl.IntegerType.AsString})");
-        }
-
-        return new()
-        {
-            DescriptionItems = enumDecl.ToCommentProjection().DescriptionItems,
-            Name = enumDecl.QualifiedName.ToValidCSharpName(),
-            SourceType = enumDecl.QualifiedName,
-            UnderlyingType = builtinType.ToDataType(),
-            Members = enumDecl.Enumerators.Select(static enumConstant => new EnumMemberModel()
-            {
-                DescriptionItems = enumConstant.ToCommentProjection().DescriptionItems,
-                Name = enumConstant.Name,
-                Value = enumConstant.IsUnsigned
-                    ? enumConstant.UnsignedInitVal.ToLiteral()
-                    : enumConstant.InitVal.ToLiteral(),
-            }).ToArray(),
-        };
     }
 }

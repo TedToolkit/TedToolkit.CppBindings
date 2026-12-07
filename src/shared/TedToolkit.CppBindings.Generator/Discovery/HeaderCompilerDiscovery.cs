@@ -95,8 +95,7 @@ internal static class HeaderCompilerDiscovery
 
     private static string? GetHeader(FunctionDecl function)
     {
-        function.Location.GetFileLocation(out var file, out _, out _, out _);
-        var path = file.Name.CString;
+        var path = function.Handle.GetLocationPath();
         return string.IsNullOrEmpty(path) ? null : Path.GetFullPath(path);
     }
 
@@ -153,10 +152,7 @@ internal static class HeaderCompilerDiscovery
 
             return (name, ProjectType(prototype.ParamTypes[index], qualifiedName, records));
         }).ToArray();
-        var isNoexcept = function.ExceptionSpecType is
-            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_BasicNoexcept
-            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_NoThrow
-            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_DynamicNone;
+        var isNoexcept = function.ExceptionSpecType.IsNoExcept();
         var methodName = IsManagedIdentifier(function.Spelling) ? function.Spelling : "_" + function.Spelling;
         var returnType = ProjectType(function.ReturnType, qualifiedName, records);
         return new(

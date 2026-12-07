@@ -239,7 +239,25 @@ public static class ClangCursorExtensions
         return prefixes.Any(prefix => value.StartsWith(prefix, StringComparison.Ordinal));
     }
 
-    private static string GetLocationPath(CXCursor cursor)
+    /// <summary>
+    /// Returns whether a libclang exception specification guarantees non-throwing behavior.
+    /// </summary>
+    /// <param name="specification">The exception specification kind.</param>
+    /// <returns><see langword="true"/> for non-throwing specifications.</returns>
+    public static bool IsNoExcept(this CXCursor_ExceptionSpecificationKind specification)
+    {
+        return specification is CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_BasicNoexcept
+            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_ComputedNoexcept
+            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_NoThrow
+            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_DynamicNone;
+    }
+
+    /// <summary>
+    /// Resolves the physical source file path where <paramref name="cursor"/> is located.
+    /// </summary>
+    /// <param name="cursor">The Clang cursor.</param>
+    /// <returns>The source file path, or an empty string when unavailable.</returns>
+    public static string GetLocationPath(this CXCursor cursor)
     {
         clang.getCursorLocation(cursor).GetFileLocation(out var file, out _, out _, out _);
         using var name = file.Name;

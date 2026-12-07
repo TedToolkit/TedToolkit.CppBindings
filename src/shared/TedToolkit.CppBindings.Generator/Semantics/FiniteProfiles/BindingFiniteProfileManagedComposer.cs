@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using TedToolkit.RoslynHelper;
 using TedToolkit.RoslynHelper.Syntaxes;
 
+using static TedToolkit.CppBindings.Generator.Semantics.BindingFiniteProfileEmitter;
 using static TedToolkit.RoslynHelper.SourceComposer;
 
 namespace TedToolkit.CppBindings.Generator.Semantics;
@@ -553,7 +554,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
                + "var constructed = false;\n"
                + "try\n"
                + "{\n"
-               + Indent(JoinLines(body), 4) + "\n"
+               + Indent(JoinLines(body), 4, trim: false) + "\n"
                + "}\n"
                + "finally\n"
                + "{\n"
@@ -629,7 +630,7 @@ internal sealed class BindingFiniteProfileManagedComposer(
     {
         var lines = pins.Select(static pin => "fixed (" + pin.Type + "* " + pin.Name + " = " + pin.Expression + ")")
             .Append("{")
-            .Concat(statements.Select(static statement => Indent(statement, 4)))
+            .Concat(statements.Select(static statement => Indent(statement, 4, trim: false)))
             .Append("}");
         return JoinLines(lines);
     }
@@ -666,16 +667,6 @@ internal sealed class BindingFiniteProfileManagedComposer(
         return owner.Name + "Pointer";
     }
 
-    private static string BufferPointerName(BindingBufferDefinition buffer)
-    {
-        return buffer.PointerName ?? ToCamelCase(buffer.Name) + "Pointer";
-    }
-
-    private static string BufferPointerName(BindingTwoPhaseBufferDefinition buffer)
-    {
-        return buffer.PointerName ?? ToCamelCase(buffer.PropertyName) + "Pointer";
-    }
-
     private static string ValueFunctionPointerType(BindingValueParameterDefinition value)
     {
         return (value.ManagedTransportType ?? value.ManagedType) + (value.PassByPointer ? "*" : "");
@@ -687,24 +678,8 @@ internal sealed class BindingFiniteProfileManagedComposer(
         return value.PassByPointer ? "&" + argument : argument;
     }
 
-    private static T Find<T>(IReadOnlyList<T> values, string name, Func<T, string> selector)
-    {
-        return values.Single(value => selector(value) == name);
-    }
-
-    private static string ToCamelCase(string value)
-    {
-        return char.ToLowerInvariant(value[0]) + value[1..];
-    }
-
     private static string JoinLines(IEnumerable<string> lines)
     {
         return string.Join("\n", lines);
-    }
-
-    private static string Indent(string value, int spaces)
-    {
-        var indentation = new string(' ', spaces);
-        return indentation + value.Replace("\n", "\n" + indentation, StringComparison.Ordinal);
     }
 }

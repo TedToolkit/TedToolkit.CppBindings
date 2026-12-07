@@ -335,19 +335,61 @@ public static class BindingFiniteProfileEmitter
             .Append(owner.NativeName).Append("();\n}\n\n");
     }
 
-    private static string BufferPointerName(BindingTwoPhaseBufferDefinition buffer)
+    /// <summary>
+    /// Resolves the pointer variable name for a buffer definition.
+    /// </summary>
+    /// <param name="buffer">The buffer definition.</param>
+    /// <returns>The pointer variable name.</returns>
+    internal static string BufferPointerName(BindingBufferDefinition buffer)
+    {
+        return buffer.PointerName ?? ToCamelCase(buffer.Name) + "Pointer";
+    }
+
+    /// <summary>
+    /// Resolves the pointer variable name for a two-phase buffer definition.
+    /// </summary>
+    /// <param name="buffer">The two-phase buffer definition.</param>
+    /// <returns>The pointer variable name.</returns>
+    internal static string BufferPointerName(BindingTwoPhaseBufferDefinition buffer)
     {
         return buffer.PointerName ?? ToCamelCase(buffer.PropertyName) + "Pointer";
     }
 
-    private static T Find<T>(IReadOnlyList<T> values, string name, Func<T, string> selector)
+    /// <summary>
+    /// Finds the unique item matching <paramref name="name"/>.
+    /// </summary>
+    /// <typeparam name="T">The item type.</typeparam>
+    /// <param name="values">The candidate items.</param>
+    /// <param name="name">The target name.</param>
+    /// <param name="selector">Extracts the name from each item.</param>
+    /// <returns>The matching item.</returns>
+    internal static T Find<T>(IReadOnlyList<T> values, string name, Func<T, string> selector)
     {
         return values.Single(value => selector(value) == name);
     }
 
-    private static string ToCamelCase(string value)
+    /// <summary>
+    /// Converts the leading character of an identifier to lowercase invariant form.
+    /// </summary>
+    /// <param name="value">The identifier to convert.</param>
+    /// <returns>The camelCase identifier.</returns>
+    internal static string ToCamelCase(string value)
     {
         return char.ToLowerInvariant(value[0]) + value[1..];
+    }
+
+    /// <summary>
+    /// Prefixes every line of <paramref name="value"/> with <paramref name="spaces"/> spaces.
+    /// </summary>
+    /// <param name="value">The text block to indent.</param>
+    /// <param name="spaces">The number of leading spaces.</param>
+    /// <param name="trim">Whether to trim surrounding whitespace before indenting.</param>
+    /// <returns>The indented text block.</returns>
+    internal static string Indent(string value, int spaces, bool trim = true)
+    {
+        var indentation = new string(' ', spaces);
+        var source = trim ? value.Trim() : value;
+        return indentation + source.Replace("\n", "\n" + indentation, StringComparison.Ordinal);
     }
 
     private static string ToNativeType(string managedType)
@@ -364,11 +406,5 @@ public static class BindingFiniteProfileEmitter
     {
         return value.Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\"", "\\\"", StringComparison.Ordinal);
-    }
-
-    private static string Indent(string value, int spaces)
-    {
-        var indentation = new string(' ', spaces);
-        return indentation + value.Trim().Replace("\n", "\n" + indentation, StringComparison.Ordinal);
     }
 }
