@@ -84,10 +84,14 @@ internal sealed class BindingManagedExtensionComposer(
             }
 
             hasExtensions = true;
-            declaration.AddMember(ComposeExtension(method, recordName, borrowedHandleReceiver: false));
+            declaration.AddMember(ComposeExtension(method, recordName, ReceiverKind.Default));
             if (!method.IsStatic && record.ObjectKind is NativeObjectKind.IntrusiveHandle)
             {
-                declaration.AddMember(ComposeExtension(method, recordName, borrowedHandleReceiver: true));
+                declaration.AddMember(ComposeExtension(method, recordName, ReceiverKind.BorrowedHandle));
+            }
+            else if (!method.IsStatic && method.IsConst && record.ObjectKind is NativeObjectKind.Owned)
+            {
+                declaration.AddMember(ComposeExtension(method, recordName, ReceiverKind.BorrowedOwned));
             }
         }
 
@@ -207,24 +211,24 @@ internal sealed class BindingManagedExtensionComposer(
         return prefix + JoinLines(valueStatements);
     }
 
-    private Method ComposeExtension(MethodModel method, string recordName, bool borrowedHandleReceiver)
+    private Method ComposeExtension(MethodModel method, string recordName, ReceiverKind receiverKind)
     {
         if (method.ReturnType.Transport.FirstIndirection is TypeIndirectionKind.LValueReference)
         {
-            return ComposeReferenceReturn(method, recordName, borrowedHandleReceiver);
+            return ComposeReferenceReturn(method, recordName, receiverKind);
         }
 
         if (method.ReturnType.IsIntrusiveHandle)
         {
-            return ComposeHandleReturn(method, recordName, borrowedHandleReceiver);
+            return ComposeHandleReturn(method, recordName, receiverKind);
         }
 
         return method.ReturnType.IsRecord
-            ? ComposeRecordReturn(method, recordName, borrowedHandleReceiver)
-            : ComposeScalarReturn(method, recordName, borrowedHandleReceiver);
+            ? ComposeRecordReturn(method, recordName, receiverKind)
+            : ComposeScalarReturn(method, recordName, receiverKind);
     }
 
-    private Method ComposeRecordReturn(MethodModel method, string recordName, bool borrowedHandleReceiver)
+    private Method ComposeRecordReturn(MethodModel method, string recordName, ReceiverKind receiverKind)
     {
         if (recordCatalog is null
             || !recordCatalog.TryGetValue(method.ReturnType.CppValueTypeName, out var resultRecord))
@@ -233,7 +237,7 @@ internal sealed class BindingManagedExtensionComposer(
                 $"Record result '{method.ReturnType.CppValueTypeName}' has no completed model.");
         }
 
-        var shape = CreateCallShape(method, recordName, borrowedHandleReceiver);
+        var shape = CreateCallShape(method, recordName, receiverKind);
         var resultName = resultRecord.Type.CSharpTypeName;
         shape.NativeParameterTypes.Add(resultName + "*");
         shape.NativeArguments.Add("__resultPointer");
@@ -243,7 +247,7 @@ internal sealed class BindingManagedExtensionComposer(
             ? $"global::TedToolkit.CppBindings.Owned<{resultName}>"
             : resultName;
         var declaration = CreateMethod(method, new DataType(returnType), shape);
-        var callStatements = CreateRecordCallStatements(method, shape, borrowedHandleReceiver);
+        var callStatements = CreateRecordCallStatements(method, shape, receiverKind);
         if (returnsOwnedValue)
         {
             var destructorType = resultRecord.ObjectKind is NativeObjectKind.IntrusiveHandle
@@ -291,19 +295,19 @@ internal sealed class BindingManagedExtensionComposer(
     private List<string> CreateRecordCallStatements(
         MethodModel method,
         CallShape shape,
-        bool borrowedHandleReceiver)
+        ReceiverKind receiverKind)
     {
         var invocation = InvokeVoid(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
         var statements = new List<string>() { invocation, };
-        AddReceiverKeepAlive(method, borrowedHandleReceiver, statements);
+        AddReceiverKeepAlive(method, receiverKind, statements);
         statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
         AddErrorCheck(method, statements);
         return statements;
     }
 
-    private Method ComposeHandleReturn(MethodModel method, string recordName, bool borrowedHandleReceiver)
+    private Method ComposeHandleReturn(MethodModel method, string recordName, ReceiverKind receiverKind)
     {
-        var shape = CreateCallShape(method, recordName, borrowedHandleReceiver);
+        var shape = CreateCallShape(method, recordName, receiverKind);
         AddErrorTransport(method, shape);
         var elementType = method.ReturnType.IntrusiveHandleElementType;
         var declaration = CreateMethod(
@@ -314,7 +318,7 @@ internal sealed class BindingManagedExtensionComposer(
         var invocation = "var __result = "
                          + Invoke(method.NativeExportName, shape.NativeParameterTypes, shape.NativeArguments);
         var statements = new List<string>() { invocation, };
-        AddReceiverKeepAlive(method, borrowedHandleReceiver, statements);
+        AddReceiverKeepAlive(method, receiverKind, statements);
         statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
         AddErrorCheck(method, statements);
         statements.Add("if (__result == null)\n{\n    return null;\n}");
@@ -327,9 +331,9 @@ internal sealed class BindingManagedExtensionComposer(
         return declaration;
     }
 
-    private Method ComposeScalarReturn(MethodModel method, string recordName, bool borrowedHandleReceiver)
+    private Method ComposeScalarReturn(MethodModel method, string recordName, ReceiverKind receiverKind)
     {
-        var shape = CreateCallShape(method, recordName, borrowedHandleReceiver);
+        var shape = CreateCallShape(method, recordName, receiverKind);
         AddErrorTransport(method, shape);
         var returnType = method.ReturnType.CSharpPublicType.ToCode();
 
@@ -342,7 +346,7 @@ internal sealed class BindingManagedExtensionComposer(
             shape.NativeArguments);
         var call = method.IsReturnVoid ? invocation : "var __result = " + invocation;
         var statements = new List<string>() { call, };
-        AddReceiverKeepAlive(method, borrowedHandleReceiver, statements);
+        AddReceiverKeepAlive(method, receiverKind, statements);
         statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
         AddErrorCheck(method, statements);
         if (!method.IsReturnVoid)
@@ -357,11 +361,11 @@ internal sealed class BindingManagedExtensionComposer(
         return declaration;
     }
 
-    private Method ComposeReferenceReturn(MethodModel method, string recordName, bool borrowedHandleReceiver)
+    private Method ComposeReferenceReturn(MethodModel method, string recordName, ReceiverKind receiverKind)
     {
         var returnType = method.ReturnType.ManagedValueType;
         var returnTypeName = returnType.ToCode();
-        var shape = CreateCallShape(method, recordName, borrowedHandleReceiver);
+        var shape = CreateCallShape(method, recordName, receiverKind);
         AddErrorTransport(method, shape);
         var declaration = CreateMethod(
             method,
@@ -376,7 +380,7 @@ internal sealed class BindingManagedExtensionComposer(
             shape.NativeParameterTypes.Append(returnTypeName + "*"),
             shape.NativeArguments);
         var statements = new List<string>() { invocation, };
-        AddReceiverKeepAlive(method, borrowedHandleReceiver, statements);
+        AddReceiverKeepAlive(method, receiverKind, statements);
         statements.AddRange(KeepAliveStatements(shape.ParameterOwners));
         AddErrorCheck(method, statements);
         statements.Add("return ref *__result;");
@@ -390,16 +394,16 @@ internal sealed class BindingManagedExtensionComposer(
             GetPublicMethodName(method, shape).ToValidIdentifier(),
             ReturnType(returnType)).Public.Static;
         AddPublicParameters(declaration, shape);
-        AddReceiverTypeParameter(method, declaration);
+        AddReceiverTypeParameter(method, shape, declaration);
         return declaration;
     }
 
-    private CallShape CreateCallShape(MethodModel method, string recordName, bool borrowedHandleReceiver)
+    private CallShape CreateCallShape(MethodModel method, string recordName, ReceiverKind receiverKind)
     {
         var shape = new CallShape() { AllowGenericParameters = !_concreteParameterMethods.Contains(method), };
         if (!method.IsStatic)
         {
-            AddReceiver(recordName, method, borrowedHandleReceiver, shape);
+            AddReceiver(recordName, method, receiverKind, shape);
         }
 
         foreach (var parameter in method.Parameters)
@@ -413,28 +417,35 @@ internal sealed class BindingManagedExtensionComposer(
     private void AddReceiver(
         string recordName,
         MethodModel method,
-        bool borrowedHandleReceiver,
+        ReceiverKind receiverKind,
         CallShape shape)
     {
-        var receiverType = UsesGenericReceiver ? "TReceiver" : recordName;
-        var receiverDataType = borrowedHandleReceiver
-            ? new DataType($"{profile.ManagedBorrowedIntrusiveHandle}<{receiverType}>").In
-            : record.ObjectKind switch
+        var usesGenericReceiver = UsesGenericReceiver && receiverKind is not ReceiverKind.BorrowedOwned;
+        shape.UsesGenericReceiver = usesGenericReceiver;
+        var receiverType = usesGenericReceiver ? "TReceiver" : recordName;
+        var receiverDataType = receiverKind switch
+        {
+            ReceiverKind.BorrowedHandle => new DataType($"{profile.ManagedBorrowedIntrusiveHandle}<{receiverType}>").In,
+            ReceiverKind.BorrowedOwned => new DataType(recordName).In,
+            _ => record.ObjectKind switch
             {
                 NativeObjectKind.IntrusiveHandle => new DataType(
                     $"{profile.ManagedOwningIntrusiveHandle}<{receiverType}>"),
                 NativeObjectKind.Owned => new DataType(
                     $"global::TedToolkit.CppBindings.Owned<{receiverType}>"),
-                _ when UsesGenericReceiver => new DataType(receiverType).Ref,
+                _ when usesGenericReceiver => new DataType(receiverType).Ref,
                 _ when method.IsConst => new DataType(receiverType).In,
                 _ => new DataType(receiverType).Ref,
-            };
+            },
+        };
 
         AddPublicParameter(shape, receiverDataType, "self", isReceiver: true);
         shape.NativeParameterTypes.Add(recordName + "*");
-        shape.NativeArguments.Add(UsesGenericReceiver ? "AdjustReceiver(selfPointer)" : "selfPointer");
+        shape.NativeArguments.Add(usesGenericReceiver ? "AdjustReceiver(selfPointer)" : "selfPointer");
         shape.Pins.Add((receiverType, "selfPointer",
-            borrowedHandleReceiver || record.ObjectKind is NativeObjectKind.IntrusiveHandle or NativeObjectKind.Owned
+            receiverKind is ReceiverKind.BorrowedHandle
+            || (receiverKind is ReceiverKind.Default
+                && record.ObjectKind is NativeObjectKind.IntrusiveHandle or NativeObjectKind.Owned)
                 ? "&self.Value"
                 : "&self"));
     }
@@ -552,9 +563,9 @@ internal sealed class BindingManagedExtensionComposer(
         }
     }
 
-    private void AddReceiverTypeParameter(MethodModel method, Method declaration)
+    private void AddReceiverTypeParameter(MethodModel method, CallShape shape, Method declaration)
     {
-        if (method.IsStatic || !UsesGenericReceiver)
+        if (method.IsStatic || !shape.UsesGenericReceiver)
         {
             return;
         }
@@ -641,13 +652,15 @@ internal sealed class BindingManagedExtensionComposer(
     private IEnumerable<CallShape> GetInstanceCallShapes(MethodModel method)
     {
         var recordName = record.Type.CSharpTypeName;
-        yield return CreateCallShape(method, recordName, borrowedHandleReceiver: false);
-        if (record.ObjectKind is not NativeObjectKind.IntrusiveHandle)
+        yield return CreateCallShape(method, recordName, ReceiverKind.Default);
+        if (record.ObjectKind is NativeObjectKind.IntrusiveHandle)
         {
-            yield break;
+            yield return CreateCallShape(method, recordName, ReceiverKind.BorrowedHandle);
         }
-
-        yield return CreateCallShape(method, recordName, borrowedHandleReceiver: true);
+        else if (method.IsConst && record.ObjectKind is NativeObjectKind.Owned)
+        {
+            yield return CreateCallShape(method, recordName, ReceiverKind.BorrowedOwned);
+        }
     }
 
     private static void AddErrorTransport(MethodModel method, CallShape shape)
@@ -684,10 +697,10 @@ internal sealed class BindingManagedExtensionComposer(
 
     private void AddReceiverKeepAlive(
         MethodModel method,
-        bool borrowedHandleReceiver,
+        ReceiverKind receiverKind,
         List<string> statements)
     {
-        if (method.IsStatic || borrowedHandleReceiver
+        if (method.IsStatic || receiverKind is not ReceiverKind.Default
             || record.ObjectKind is not (NativeObjectKind.IntrusiveHandle or NativeObjectKind.Owned))
         {
             return;
@@ -840,9 +853,20 @@ internal sealed class BindingManagedExtensionComposer(
         return indentation + value.Replace("\n", "\n" + indentation, StringComparison.Ordinal);
     }
 
+    private enum ReceiverKind
+    {
+        Default = 0,
+
+        BorrowedHandle = 1,
+
+        BorrowedOwned = 2,
+    }
+
     private sealed class CallShape
     {
         internal bool AllowGenericParameters { get; init; } = true;
+
+        internal bool UsesGenericReceiver { get; set; }
 
         internal List<Parameter> PublicParameters { get; } = [];
 

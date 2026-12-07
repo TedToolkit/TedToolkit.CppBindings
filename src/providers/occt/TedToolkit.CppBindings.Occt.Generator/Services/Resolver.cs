@@ -25,6 +25,7 @@ internal sealed class Resolver(IEnumerable<ITypeRule> typeRules) : IResolver
     public TypeResolveResult Resolve(ClangSharp.Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
+        var originalType = type;
         var transport = TypeTransportModel.FromClang(type, out var terminalType);
         type = type.CanonicalType;
 
@@ -57,11 +58,85 @@ internal sealed class Resolver(IEnumerable<ITypeRule> typeRules) : IResolver
             Decl = terminalType.AsCXXRecordDecl,
             Type = new()
             {
-                CppTypeName = type.AsString,
+                CppTypeName = FormatCppTypeName(originalType, type, terminalType),
                 CSharpPInvokeType = type.ToPInvokeDataType(),
                 CSharpPublicType = type.ToPublicDataType(),
             },
         }, terminalType, transport);
+    }
+
+    private static string FormatCppTypeName(
+        ClangSharp.Type originalType,
+        ClangSharp.Type canonicalType,
+        ClangSharp.Type canonicalTerminalType)
+    {
+        var cppTypeName = canonicalType.AsString;
+        if (!TryGetPreservedStlTypedefName(originalType, out var preservedTypedefName))
+        {
+            return cppTypeName;
+        }
+
+        var canonicalTerminalName = GetUnqualifiedValueTypeName(canonicalTerminalType.AsString);
+        if (string.IsNullOrEmpty(canonicalTerminalName))
+        {
+            return cppTypeName;
+        }
+
+        return cppTypeName.Replace(canonicalTerminalName, preservedTypedefName, StringComparison.Ordinal);
+    }
+
+    private static bool TryGetPreservedStlTypedefName(
+        ClangSharp.Type type,
+        [NotNullWhen(true)] out string? typedefName)
+    {
+        var current = type;
+        while (true)
+        {
+            switch (current)
+            {
+                case PointerType pointerType:
+                    current = pointerType.PointeeType;
+                    continue;
+
+                case LValueReferenceType lValueReferenceType:
+                    current = lValueReferenceType.PointeeType;
+                    continue;
+
+                case RValueReferenceType rValueReferenceType:
+                    current = rValueReferenceType.PointeeType;
+                    continue;
+
+                case ParenType parenType:
+                    current = parenType.InnerType;
+                    continue;
+
+                case AttributedType attributedType:
+                    current = attributedType.ModifiedType;
+                    continue;
+
+                case TypedefType typedefType:
+                    var qualifiedName = typedefType.Decl.QualifiedName;
+                    if (qualifiedName is "std::_Container_base" or "std::_Iterator_base")
+                    {
+                        typedefName = qualifiedName;
+                        return true;
+                    }
+
+                    var desugared = typedefType.Desugar;
+                    if (ReferenceEquals(desugared, current) || desugared.Handle == current.Handle)
+                    {
+                        typedefName = null;
+                        return false;
+                    }
+
+                    current = desugared;
+                    continue;
+
+                default:
+                    typedefName = null;
+                    return false;
+            }
+        }
     }
 
     private static TypeResolveResult Complete(
