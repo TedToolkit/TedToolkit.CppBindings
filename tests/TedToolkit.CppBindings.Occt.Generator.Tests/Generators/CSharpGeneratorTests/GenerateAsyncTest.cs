@@ -1278,6 +1278,304 @@ internal sealed class GenerateAsyncTest
         await LayoutTests.AssertCompiledStorageAsync(code, Probe).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Verifies const methods on <c>Owned&lt;T&gt;</c> records emit both owning and borrowed
+    /// <c>this in T self</c> extension overloads while non-const methods remain owning-only.
+    /// </summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Test]
+    public async Task Should_generate_owning_and_borrowed_overloads_for_owned_const_methods_Async()
+    {
+        var voidType = new TypeModel()
+        {
+            CppTypeName = "void",
+            CSharpPInvokeType = DataType.Void,
+            CSharpPublicType = DataType.Void,
+        };
+        var trsfRecord = new RecordModel()
+        {
+            DescriptionItems = [],
+            Bases = [],
+            FieldModels = [],
+            IsAbstract = false,
+            UsesIntrusiveReferenceCounting = false,
+            MethodModels = [],
+            ObjectKind = NativeObjectKind.Value,
+            Size = 8,
+            Alignment = 8,
+            SourceHeader = "gp_Trsf.hxx",
+            Type = new()
+            {
+                CppTypeName = "gp_Trsf",
+                CSharpPInvokeType = new("gp_Trsf"),
+                CSharpPublicType = new("gp_Trsf"),
+            },
+        };
+        var trsfRefType = new TypeModel()
+        {
+            CppTypeName = "const gp_Trsf &",
+            CppValueTypeName = "gp_Trsf",
+            CSharpPInvokeType = new DataType("gp_Trsf").Pointer,
+            CSharpPublicType = new DataType("gp_Trsf").RefReadonly,
+            IsRecord = true,
+            Transport = new(
+                true,
+                [new(TypeIndirectionKind.LValueReference, IsConstQualified: false),]),
+        };
+        var locationRefType = new TypeModel()
+        {
+            CppTypeName = "const TopLoc_Location &",
+            CppValueTypeName = "TopLoc_Location",
+            CSharpPInvokeType = new DataType("TopLoc_Location").Pointer,
+            CSharpPublicType = new DataType("TopLoc_Location").RefReadonly,
+            IsRecord = true,
+            Transport = new(
+                true,
+                [new(TypeIndirectionKind.LValueReference, IsConstQualified: false),]),
+        };
+        var locationRecord = new RecordModel()
+        {
+            DescriptionItems = [],
+            Bases = [],
+            FieldModels = [],
+            IsAbstract = false,
+            UsesIntrusiveReferenceCounting = false,
+            MethodModels =
+            [
+                new MethodModel()
+                {
+                    DescriptionItems = [],
+                    IsConst = true,
+                    IsStatic = false,
+                    MethodName = "Transformation",
+                    NoExceptions = true,
+                    Parameters = [],
+                    ReturnType = trsfRefType,
+                    ReturnTypeDescriptionItems = [],
+                    Type = MethodModelType.NORMAL,
+                },
+                new MethodModel()
+                {
+                    DescriptionItems = [],
+                    IsConst = false,
+                    IsStatic = false,
+                    MethodName = "Reset",
+                    NoExceptions = true,
+                    Parameters = [],
+                    ReturnType = voidType,
+                    ReturnTypeDescriptionItems = [],
+                    Type = MethodModelType.NORMAL,
+                },
+                new MethodModel()
+                {
+                    DescriptionItems = [],
+                    IsConst = false,
+                    IsStatic = true,
+                    MethodName = "Transformation",
+                    NoExceptions = true,
+                    Parameters =
+                    [
+                        new ParameterModel()
+                        {
+                            DescriptionItems = [],
+                            Name = "other",
+                            Type = locationRefType,
+                        },
+                    ],
+                    ReturnType = trsfRefType,
+                    ReturnTypeDescriptionItems = [],
+                    Type = MethodModelType.NORMAL,
+                },
+            ],
+            ObjectKind = NativeObjectKind.Owned,
+            Size = 8,
+            Alignment = 8,
+            SourceHeader = "TopLoc_Location.hxx",
+            Type = new()
+            {
+                CppTypeName = "TopLoc_Location",
+                CSharpPInvokeType = new("TopLoc_Location"),
+                CSharpPublicType = new("TopLoc_Location"),
+            },
+        };
+        NativeExportNameBuilder.Assign(trsfRecord);
+        NativeExportNameBuilder.Assign(locationRecord);
+
+        var catalog = new Dictionary<string, RecordModel>(StringComparer.Ordinal)
+        {
+            ["gp_Trsf"] = trsfRecord,
+            ["TopLoc_Location"] = locationRecord,
+        };
+        var indices = CreateFunctionIndices(trsfRecord, locationRecord);
+        var options = CreateOptions("LayoutProbe");
+        var trsfCode = await OcctEmitterFactory.Managed(trsfRecord, options, catalog, indices)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+        var locationCode = await OcctEmitterFactory.Managed(locationRecord, options, catalog, indices)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+
+        await Assert.That(locationCode.Split("public static ref readonly gp_Trsf Transformation(", StringSplitOptions.None).Length - 1)
+            .IsEqualTo(2);
+        await Assert.That(locationCode).Contains("this global::TedToolkit.CppBindings.Owned<TopLoc_Location> self");
+        await Assert.That(locationCode).Contains("this in TopLoc_Location self");
+        await Assert.That(locationCode.Split("public static void Reset(", StringSplitOptions.None).Length - 1)
+            .IsEqualTo(1);
+        await Assert.That(locationCode).Contains("fixed (TopLoc_Location* selfPointer = &self)");
+        await Assert.That(locationCode.Split("GC.KeepAlive(self);", StringSplitOptions.None).Length - 1).IsEqualTo(2);
+
+        const string Probe = """
+            namespace LayoutProbe
+            {
+                internal static unsafe class NativeApi
+                {
+                    internal static nint GetFunction(int index) => 0;
+                }
+
+                public static class Probe
+                {
+                    public static bool Check() => true;
+
+                    public static ref readonly gp_Trsf CallBorrowed(in TopLoc_Location location)
+                    {
+                        return ref location.Transformation();
+                    }
+
+                    public static ref readonly gp_Trsf CallOwned(
+                        global::TedToolkit.CppBindings.Owned<TopLoc_Location> location)
+                    {
+                        return ref location.Transformation();
+                    }
+                }
+            }
+            """;
+        await LayoutTests.AssertCompiledStorageAsync(trsfCode + "\n" + locationCode, Probe, "LayoutProbe.TopLoc_Location")
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Verifies const methods on an <c>Owned&lt;T&gt;</c> base record emit a concrete
+    /// <c>this in Base self</c> borrowed overload (avoiding CS8338 on generic <c>in</c> receivers).
+    /// </summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Test]
+    public async Task Should_generate_concrete_borrowed_in_overload_for_owned_base_const_methods_Async()
+    {
+        var boolType = new TypeModel()
+        {
+            CppTypeName = "bool",
+            CSharpPInvokeType = DataType.Bool,
+            CSharpPublicType = DataType.Bool,
+        };
+        var baseRecord = new RecordModel()
+        {
+            DescriptionItems = [],
+            Bases = [],
+            FieldModels = [],
+            IsAbstract = false,
+            UsesIntrusiveReferenceCounting = false,
+            MethodModels =
+            [
+                new MethodModel()
+                {
+                    DescriptionItems = [],
+                    IsConst = true,
+                    IsStatic = false,
+                    MethodName = "IsNull",
+                    NoExceptions = true,
+                    Parameters = [],
+                    ReturnType = boolType,
+                    ReturnTypeDescriptionItems = [],
+                    Type = MethodModelType.NORMAL,
+                },
+            ],
+            ObjectKind = NativeObjectKind.Owned,
+            Size = 8,
+            Alignment = 8,
+            SourceHeader = "TopoDS_Shape.hxx",
+            Type = new()
+            {
+                CppTypeName = "TopoDS_Shape",
+                CSharpPInvokeType = new("TopoDS_Shape"),
+                CSharpPublicType = new("TopoDS_Shape"),
+            },
+        };
+        var derivedRecord = new RecordModel()
+        {
+            DescriptionItems = [],
+            Bases =
+            [
+                new BaseRelationModel()
+                {
+                    Base = baseRecord,
+                    IsPublic = true,
+                    IsVirtual = false,
+                    PointerAdjustment = PointerAdjustmentKind.Identity,
+                },
+            ],
+            FieldModels = [],
+            IsAbstract = false,
+            UsesIntrusiveReferenceCounting = false,
+            MethodModels = [],
+            ObjectKind = NativeObjectKind.Owned,
+            Size = 8,
+            Alignment = 8,
+            SourceHeader = "TopoDS_Face.hxx",
+            Type = new()
+            {
+                CppTypeName = "TopoDS_Face",
+                CSharpPInvokeType = new("TopoDS_Face"),
+                CSharpPublicType = new("TopoDS_Face"),
+            },
+        };
+        NativeExportNameBuilder.Assign(baseRecord);
+        NativeExportNameBuilder.Assign(derivedRecord);
+
+        var catalog = new Dictionary<string, RecordModel>(StringComparer.Ordinal)
+        {
+            ["TopoDS_Shape"] = baseRecord,
+            ["TopoDS_Face"] = derivedRecord,
+        };
+        var indices = CreateFunctionIndices(baseRecord, derivedRecord);
+        var options = CreateOptions("LayoutProbe");
+        var baseCode = await OcctEmitterFactory.Managed(baseRecord, options, catalog, indices)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+        var derivedCode = await OcctEmitterFactory.Managed(derivedRecord, options, catalog, indices)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+
+        await Assert.That(baseCode).Contains("public static bool IsNull<");
+        await Assert.That(baseCode).Contains("this global::TedToolkit.CppBindings.Owned<TReceiver> self");
+        await Assert.That(baseCode).Contains("public static bool IsNull(");
+        await Assert.That(baseCode).Contains("this in TopoDS_Shape self");
+        await Assert.That(baseCode).DoesNotContain("this in TReceiver self");
+
+        const string Probe = """
+            namespace LayoutProbe
+            {
+                internal static unsafe class NativeApi
+                {
+                    internal static nint GetFunction(int index) => 0;
+                }
+
+                public static class Probe
+                {
+                    public static bool Check() => true;
+
+                    public static bool CallBorrowed(in TopoDS_Shape shape)
+                    {
+                        return shape.IsNull();
+                    }
+
+                    public static bool CallOwnedDerived(
+                        global::TedToolkit.CppBindings.Owned<TopoDS_Face> face)
+                    {
+                        return face.IsNull();
+                    }
+                }
+            }
+            """;
+        await LayoutTests.AssertCompiledStorageAsync(baseCode + "\n" + derivedCode, Probe, "LayoutProbe.TopoDS_Shape")
+            .ConfigureAwait(false);
+    }
+
     private static IOptions<OcctGenerationOptions> CreateOptions(
         string cSharpNamespace = "TedToolkit.CppBindings.Occt",
         bool isInternal = false)

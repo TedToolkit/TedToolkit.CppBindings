@@ -139,6 +139,77 @@ internal sealed class AddTest
             .IsPubliclyAccessible).IsTrue();
     }
 
+    /// <summary>
+    /// Verifies MSVC STL iterator-debug typedefs such as <c>std::_Container_base</c> and
+    /// <c>std::_Iterator_base</c> are preserved in generated C++ wrappers instead of desugaring
+    /// to <c>_Container_base0</c>/<c>_Iterator_base0</c>, while direct <c>_Container_base0</c>
+    /// parameters remain untouched.
+    /// </summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Test]
+    public async Task Should_preserve_msvc_container_and_iterator_base_typedefs_in_native_wrappers_Async()
+    {
+        using var translationUnit = ParseTranslationUnit("""
+            namespace std
+            {
+                struct _Container_base0
+                {
+                    int Unused;
+                };
+                using _Container_base = _Container_base0;
+
+                struct _Iterator_base0
+                {
+                    int Unused;
+                };
+                using _Iterator_base = _Iterator_base0;
+
+                struct _Fake_proxy_ptr_impl
+                {
+                    int Unused;
+                    void _Bind(_Container_base0* ptr) noexcept;
+                };
+
+                template<typename _MyString>
+                struct _String_const_iterator
+                {
+                    const char* _Ptr;
+                    _String_const_iterator(const char* _Parg, const _Container_base* _Pstring) noexcept;
+                    void _Adopt(const _Iterator_base* _Other) noexcept;
+                };
+            }
+
+            template struct std::_String_const_iterator<int>;
+            """);
+
+        var stdNamespace = translationUnit.TranslationUnitDecl.CursorChildren
+            .OfType<NamespaceDecl>()
+            .Single(static ns => ns.Name == "std");
+        var iteratorRecord = translationUnit.TranslationUnitDecl.CursorChildren
+            .OfType<ClassTemplateSpecializationDecl>()
+            .Single();
+        var fakeProxyRecord = stdNamespace.CursorChildren
+            .OfType<CXXRecordDecl>()
+            .Single(static record => record.Name == "_Fake_proxy_ptr_impl");
+
+        var manager = CreateManager();
+        var iteratorModel = manager.Add(iteratorRecord);
+        var fakeProxyModel = manager.Add(fakeProxyRecord);
+        iteratorModel.ObjectKind = NativeObjectKind.Value;
+        fakeProxyModel.ObjectKind = NativeObjectKind.Value;
+
+        var iteratorSource = await OcctEmitterFactory.Native(iteratorModel)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+        var fakeProxySource = await OcctEmitterFactory.Native(fakeProxyModel)
+            .GenerateAsync(CancellationToken.None).ConfigureAwait(false);
+
+        await Assert.That(iteratorSource).Contains("const std::_Container_base * _Pstring");
+        await Assert.That(iteratorSource).DoesNotContain("const std::_Container_base0 * _Pstring");
+        await Assert.That(iteratorSource).Contains("const std::_Iterator_base * _Other");
+        await Assert.That(iteratorSource).DoesNotContain("const std::_Iterator_base0 * _Other");
+        await Assert.That(fakeProxySource).Contains("std::_Container_base0 * ptr");
+    }
+
     private static readonly FieldInfo SourceBuilderField = typeof(SourceBuilder)
         .GetField("_stringBuilder", BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("SourceBuilder internal buffer field was not found.");
