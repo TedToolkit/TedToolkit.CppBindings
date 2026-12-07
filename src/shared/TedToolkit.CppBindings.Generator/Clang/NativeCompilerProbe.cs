@@ -125,7 +125,12 @@ public static class NativeCompilerProbe
             }
 
             record.Alignment = alignment;
-            record.ObjectKind = GetObjectKind(record, triviallyCopyable, triviallyDestructible);
+            record.ObjectKind = (record.UsesIntrusiveReferenceCounting, triviallyCopyable && triviallyDestructible) switch
+            {
+                (true, _) => NativeObjectKind.IntrusiveHandle,
+                (false, true) => NativeObjectKind.Value,
+                _ => NativeObjectKind.Owned,
+            };
             if (record.ObjectKind is NativeObjectKind.Value)
             {
                 record.MethodModels = record.MethodModels
@@ -138,25 +143,14 @@ public static class NativeCompilerProbe
                      && (canGenerateImplicitDestructor?.Invoke(record) ?? true)
                      && !record.MethodModels.Any(static method => method.Type is MethodModelType.DELETE))
             {
-                record.MethodModels =
-                [
-                    .. record.MethodModels,
-                    CreateImplicitDestructor(),
-                ];
-                NativeExportNameBuilder.Assign(record);
+                AppendImplicitDestructor(record, MethodModelType.DELETE);
             }
             else if (record.ObjectKind is NativeObjectKind.IntrusiveHandle
                      && isDestructible
                      && (canGenerateImplicitValueDestructor?.Invoke(record, runtimeIdentifier) ?? true)
-                     && !record.MethodModels.Any(static method =>
-                         method.Type is MethodModelType.VALUE_DELETE))
+                     && !record.MethodModels.Any(static method => method.Type is MethodModelType.VALUE_DELETE))
             {
-                record.MethodModels =
-                [
-                    .. record.MethodModels,
-                    CreateImplicitDestructor(MethodModelType.VALUE_DELETE),
-                ];
-                NativeExportNameBuilder.Assign(record);
+                AppendImplicitDestructor(record, MethodModelType.VALUE_DELETE);
             }
 
             observed[index] = true;
@@ -195,12 +189,10 @@ public static class NativeCompilerProbe
         for (var index = 0; index < records.Length; index++)
         {
             var type = records[index].Type.CppTypeName;
-            _ = builder.Append("    std::cout << ").Append(index).Append(" << '\\t' << sizeof(")
-                .Append(type).Append(") << '\\t' << alignof(").Append(type)
-                .Append(") << '\\t' << std::is_trivially_copyable_v<").Append(type)
-                .Append("> << '\\t' << std::is_trivially_destructible_v<").Append(type)
-                .Append("> << '\\t' << std::is_destructible_v<").Append(type)
-                .Append("> << '\\n';\n");
+            _ = builder.Append(CultureInfo.InvariantCulture,
+                $"    std::cout << {index} << '\\t' << sizeof({type}) << '\\t' << alignof({type}) << '\\t' "
+                + $"<< std::is_trivially_copyable_v<{type}> << '\\t' << std::is_trivially_destructible_v<{type}> "
+                + $"<< '\\t' << std::is_destructible_v<{type}> << '\\n';\n");
         }
 
         return builder.Append("    return 0;\n}\n").ToString();
@@ -218,26 +210,17 @@ public static class NativeCompilerProbe
             return;
         }
 
-        var startInfo = CreateStartInfo("clang++");
-        startInfo.ArgumentList.Add($"-std=c++{options.CppVersion}");
-        foreach (var includeDirectory in options.IncludeDirectories)
-        {
-            startInfo.ArgumentList.Add("-I" + includeDirectory);
-        }
-
-        foreach (var argument in options.CommandLineArgs)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        startInfo.ArgumentList.Add(sourcePath);
-        foreach (var library in options.WindowsLinkLibraries)
-        {
-            startInfo.ArgumentList.Add(library);
-        }
-
-        startInfo.ArgumentList.Add("-o");
-        startInfo.ArgumentList.Add(executablePath);
+        var startInfo = CreateStartInfo(
+            "clang++",
+            [
+                $"-std=c++{options.CppVersion}",
+                .. options.IncludeDirectories.Select(static directory => "-I" + directory),
+                .. options.CommandLineArgs,
+                sourcePath,
+                .. options.WindowsLinkLibraries,
+                "-o",
+                executablePath,
+            ]);
         _ = await RunProcessAsync(startInfo, cancellationToken).ConfigureAwait(false);
     }
 
@@ -254,17 +237,12 @@ public static class NativeCompilerProbe
         await File.WriteAllTextAsync(Path.Combine(sourceDirectory, "CMakeLists.txt"), source, cancellationToken)
             .ConfigureAwait(false);
 
-        var configure = CreateStartInfo("cmake");
-        string[] arguments =
-        [
-            "-S", sourceDirectory, "-B", buildDirectory, "-G", "Ninja",
-            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++", "-DVCPKG_MANIFEST_MODE=OFF",
-        ];
-        foreach (var argument in arguments)
-        {
-            configure.ArgumentList.Add(argument);
-        }
-
+        var configure = CreateStartInfo(
+            "cmake",
+            [
+                "-S", sourceDirectory, "-B", buildDirectory, "-G", "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++", "-DVCPKG_MANIFEST_MODE=OFF",
+            ]);
         if (!string.IsNullOrWhiteSpace(options.VcpkgRoot))
         {
             configure.ArgumentList.Add(
@@ -281,10 +259,8 @@ public static class NativeCompilerProbe
         }
 
         _ = await RunProcessAsync(configure, cancellationToken).ConfigureAwait(false);
-        var build = CreateStartInfo("cmake");
-        build.ArgumentList.Add("--build");
-        build.ArgumentList.Add(buildDirectory);
-        _ = await RunProcessAsync(build, cancellationToken).ConfigureAwait(false);
+        _ = await RunProcessAsync(CreateStartInfo("cmake", ["--build", buildDirectory,]), cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static Task<string> RunAsync(
@@ -292,7 +268,7 @@ public static class NativeCompilerProbe
         NativeCompilerProbeOptions options,
         in CancellationToken cancellationToken)
     {
-        var startInfo = CreateStartInfo(executablePath);
+        var startInfo = CreateStartInfo(executablePath, []);
         if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(options.WindowsRuntimeBinDirectory))
         {
             startInfo.Environment["PATH"] = options.WindowsRuntimeBinDirectory
@@ -302,15 +278,21 @@ public static class NativeCompilerProbe
         return RunProcessAsync(startInfo, cancellationToken);
     }
 
-    private static ProcessStartInfo CreateStartInfo(string fileName)
+    private static ProcessStartInfo CreateStartInfo(string fileName, IEnumerable<string> arguments)
     {
-        return new(fileName)
+        var info = new ProcessStartInfo(fileName)
         {
             CreateNoWindow = true,
             RedirectStandardError = true,
             RedirectStandardOutput = true,
             UseShellExecute = false,
         };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        return info;
     }
 
     private static async Task<string> RunProcessAsync(
@@ -348,74 +330,44 @@ public static class NativeCompilerProbe
                      record.ObjectKind is NativeObjectKind.IntrusiveHandle
                      && handleTargets.Contains(record.Type.CppTypeName)
                      && !record.MethodModels.Any(static method =>
-                         method.Type is MethodModelType.INTRUSIVE_RELEASE
-                             or MethodModelType.DELETE
+                         method.Type is MethodModelType.INTRUSIVE_RELEASE or MethodModelType.DELETE
                              && method.NativeExportName.EndsWith("_Release", StringComparison.Ordinal))))
         {
-            record.MethodModels =
-            [
-                .. record.MethodModels,
-                CreateImplicitDestructor(MethodModelType.INTRUSIVE_RELEASE),
-            ];
-            NativeExportNameBuilder.Assign(record);
+            AppendImplicitDestructor(record, MethodModelType.INTRUSIVE_RELEASE);
         }
     }
 
-    private static MethodModel CreateImplicitDestructor(
-        MethodModelType methodType = MethodModelType.DELETE)
+    private static void AppendImplicitDestructor(RecordModel record, MethodModelType methodType)
     {
-        return new()
-        {
-            DescriptionItems = [],
-            ReturnTypeDescriptionItems = [],
-            NoExceptions = true,
-            IsConst = false,
-            IsVolatile = false,
-            RefQualifier = "",
-            IsStatic = false,
-            ReturnType = new()
+        record.MethodModels =
+        [
+            .. record.MethodModels,
+            new()
             {
-                CppTypeName = "void",
-                CppValueTypeName = "void",
-                CSharpPInvokeType = DataType.Void,
-                CSharpPublicType = DataType.Void,
+                DescriptionItems = [],
+                ReturnTypeDescriptionItems = [],
+                NoExceptions = true,
+                IsConst = false,
+                IsStatic = false,
+                RefQualifier = "",
+                ReturnType = new()
+                {
+                    CppTypeName = "void",
+                    CppValueTypeName = "void",
+                    CSharpPInvokeType = DataType.Void,
+                    CSharpPublicType = DataType.Void,
+                },
+                MethodName = "Delete",
+                Type = methodType,
+                Parameters = [],
             },
-            MethodName = "Delete",
-            Type = methodType,
-            Parameters = [],
-        };
-    }
-
-    private static NativeObjectKind GetObjectKind(
-        RecordModel record,
-        bool triviallyCopyable,
-        bool triviallyDestructible)
-    {
-        if (record.UsesIntrusiveReferenceCounting)
-        {
-            return NativeObjectKind.IntrusiveHandle;
-        }
-
-        return triviallyCopyable && triviallyDestructible
-            ? NativeObjectKind.Value
-            : NativeObjectKind.Owned;
+        ];
+        NativeExportNameBuilder.Assign(record);
     }
 
     private static bool TryParseBoolean(string value, out bool result)
     {
-        if (value is "0")
-        {
-            result = false;
-            return true;
-        }
-
-        if (value is "1")
-        {
-            result = true;
-            return true;
-        }
-
-        result = false;
-        return false;
+        result = value is "1";
+        return value is "0" or "1";
     }
 }

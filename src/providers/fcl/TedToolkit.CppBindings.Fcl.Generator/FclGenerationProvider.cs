@@ -75,9 +75,6 @@ public sealed class FclGenerationProvider : SemanticGenerationProvider
     public FclProfile Profile { get; } = new();
 
     /// <inheritdoc />
-    public override IReadOnlyList<Type> PreparationModules { get; } = Array.Empty<Type>();
-
-    /// <inheritdoc />
     protected override Task<BindingProviderModel> CreateProviderModelAsync(CancellationToken cancellationToken)
     {
         return CreateProviderModelAsync(null, cancellationToken);

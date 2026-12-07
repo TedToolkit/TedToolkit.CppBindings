@@ -298,19 +298,8 @@ public static class ClangTypeExtensions
             switch (child.Kind)
             {
                 case CXCommentKind.CXComment_Paragraph:
-                    {
-                        var items = child.ToParagraphDescriptionItems();
-                        if (items.Count is 0)
-                        {
-                            continue;
-                        }
-
-                        descriptionItems.Add(hasSummary
-                            ? new DescriptionRemarks(items)
-                            : new DescriptionSummary(items));
-                        hasSummary = true;
-                        break;
-                    }
+                    AppendDescription(child.ToParagraphDescriptionItems());
+                    break;
 
                 case CXCommentKind.CXComment_BlockCommand:
                     {
@@ -343,10 +332,7 @@ public static class ClangTypeExtensions
                                 break;
 
                             default:
-                                descriptionItems.Add(hasSummary
-                                    ? new DescriptionRemarks(items)
-                                    : new DescriptionSummary(items));
-                                hasSummary = true;
+                                AppendDescription(items);
                                 break;
                         }
 
@@ -366,19 +352,8 @@ public static class ClangTypeExtensions
                     }
 
                 default:
-                    {
-                        var items = child.ToBodyDescriptionItems();
-                        if (items.Count is 0)
-                        {
-                            continue;
-                        }
-
-                        descriptionItems.Add(hasSummary
-                            ? new DescriptionRemarks(items)
-                            : new DescriptionSummary(items));
-                        hasSummary = true;
-                        break;
-                    }
+                    AppendDescription(child.ToBodyDescriptionItems());
+                    break;
             }
         }
 
@@ -389,6 +364,17 @@ public static class ClangTypeExtensions
                 new ReadOnlyDictionary<string, IReadOnlyList<IDescriptionItem>>(parameterDescriptionItems),
             ReturnTypeDescriptionItems = returnTypeDescriptionItems,
         };
+
+        void AppendDescription(List<IDescriptionItem> items)
+        {
+            if (items.Count is 0)
+            {
+                return;
+            }
+
+            descriptionItems.Add(hasSummary ? new DescriptionRemarks(items) : new DescriptionSummary(items));
+            hasSummary = true;
+        }
     }
 
     private static ClangSharp.Type? DePointer(this ClangSharp.Type? type)
@@ -401,49 +387,29 @@ public static class ClangTypeExtensions
         return type?.IsLocalConstQualified is true ? type.Desugar : null;
     }
 
-    private static List<CXComment> GetChildren(this CXComment comment)
+    private static IEnumerable<CXComment> GetChildren(this CXComment comment)
     {
-        var children = new List<CXComment>();
         for (uint i = 0; i < comment.NumChildren; i++)
         {
-            children.Add(comment.GetChild(i));
+            yield return comment.GetChild(i);
         }
-
-        return children;
     }
 
     private static List<IDescriptionItem> ToBodyDescriptionItems(this CXComment comment)
     {
-        foreach (var child in comment.GetChildren())
-        {
-            if (child.Kind is not CXCommentKind.CXComment_Paragraph)
-            {
-                continue;
-            }
-
-            var items = child.ToParagraphDescriptionItems();
-            if (items.Count is not 0)
-            {
-                return items;
-            }
-        }
-
-        return comment.ToParagraphDescriptionItems();
+        return comment.GetChildren()
+            .Where(static child => child.Kind is CXCommentKind.CXComment_Paragraph)
+            .Select(ToParagraphDescriptionItems)
+            .FirstOrDefault(static items => items.Count is not 0)
+            ?? comment.ToParagraphDescriptionItems();
     }
 
     private static List<IDescriptionItem> ToParagraphDescriptionItems(this CXComment comment)
     {
-        var descriptionItems = new List<IDescriptionItem>();
-        foreach (var child in comment.GetChildren())
-        {
-            var descriptionItem = child.ToDescriptionItem();
-            if (descriptionItem is not null)
-            {
-                descriptionItems.Add(descriptionItem);
-            }
-        }
-
-        return descriptionItems;
+        return comment.GetChildren()
+            .Select(ToDescriptionItem)
+            .OfType<IDescriptionItem>()
+            .ToList();
     }
 
     private static IDescriptionItem? ToDescriptionItem(this CXComment comment)
@@ -467,16 +433,10 @@ public static class ClangTypeExtensions
 
     private static IDescriptionItem? ToInlineDescriptionItem(this CXComment comment)
     {
-        var items = new List<IDescriptionItem>();
-        for (uint i = 0; i < comment.InlineCommandComment_NumArgs; i++)
-        {
-            var text = comment.InlineCommandComment_GetArgText(i).ToDescriptionText();
-            if (text is not null)
-            {
-                items.Add(text);
-            }
-        }
-
+        var items = Enumerable.Range(0, checked((int)comment.InlineCommandComment_NumArgs))
+            .Select(index => comment.InlineCommandComment_GetArgText((uint)index).ToDescriptionText())
+            .OfType<IDescriptionItem>()
+            .ToList();
         if (items.Count is 0)
         {
             return comment.InlineCommandComment_CommandName.ToDescriptionText();
@@ -485,8 +445,7 @@ public static class ClangTypeExtensions
         return comment.InlineCommandComment_RenderKind switch
         {
             CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Bold => new DescriptionBold(items),
-            CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Monospaced => new DescriptionCode(
-                false, items),
+            CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Monospaced => new DescriptionCode(false, items),
             CXCommentInlineCommandRenderKind.CXCommentInlineCommandRenderKind_Emphasized => new DescriptionItalic(items),
             _ => items.Count is 1 ? items[0] : new DescriptionPara(items),
         };
@@ -500,22 +459,15 @@ public static class ClangTypeExtensions
 
     private static DescriptionCode? ToVerbatimBlockDescriptionItem(this CXComment comment)
     {
-        var items = new List<IDescriptionItem>();
-        foreach (var child in comment.GetChildren())
-        {
-            var text = child.Kind switch
+        var items = comment.GetChildren()
+            .Select(static child => child.Kind switch
             {
                 CXCommentKind.CXComment_VerbatimBlockLine => child.VerbatimBlockLineComment_Text.ToDescriptionText(),
                 CXCommentKind.CXComment_Text => child.TextComment_Text.ToDescriptionText(),
                 _ => null,
-            };
-
-            if (text is not null)
-            {
-                items.Add(text);
-            }
-        }
-
+            })
+            .OfType<IDescriptionItem>()
+            .ToList();
         return items.Count is 0 ? null : new DescriptionCode(true, items);
     }
 

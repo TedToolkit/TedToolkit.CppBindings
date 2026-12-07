@@ -48,22 +48,8 @@ public static partial class VcpkgHeaderInventory
         string triplet,
         string packageName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(triplet);
-        var port = GetPortName(packageName);
-        var statusPath = installationRoot / "vcpkg" / new FileName("status");
-        if (!statusPath.Exists)
-        {
-            throw new InvalidOperationException($"The vcpkg installed-package status file '{statusPath}' was not found.");
-        }
-
-        var matches = Regex.Matches(
-                statusPath.ReadAllText(),
-                $"(?ms)^Package: {Regex.Escape(port)}\\r?\\n(?<body>.*?)(?=\\r?\\n\\r?\\n|\\z)",
-                RegexOptions.CultureInvariant)
-            .Select(static match => match.Groups["body"].Value)
-            .Where(body => HasStatusValue(body, "Architecture", triplet)
-                && HasStatusValue(body, "Status", "install ok installed")
-                && TryReadStatusValue(body, "Version") is not null)
+        var matches = ReadInstalledStatusBlocks(installationRoot, triplet, packageName)
+            .Where(static body => TryReadStatusValue(body, "Version") is not null)
             .ToArray();
         if (matches.Length != 1)
         {
@@ -76,6 +62,28 @@ public static partial class VcpkgHeaderInventory
         var portVersion = TryReadStatusValue(body, "Port-Version");
         var abi = TryReadStatusValue(body, "Abi") ?? "";
         return new(version, portVersion, abi);
+    }
+
+    private static IEnumerable<string> ReadInstalledStatusBlocks(
+        in DirectoryPath installationRoot,
+        string triplet,
+        string packageName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(triplet);
+        var port = GetPortName(packageName);
+        var statusPath = installationRoot / "vcpkg" / new FileName("status");
+        if (!statusPath.Exists)
+        {
+            throw new InvalidOperationException($"The vcpkg installed-package status file '{statusPath}' was not found.");
+        }
+
+        return Regex.Matches(
+                statusPath.ReadAllText(),
+                $"(?ms)^Package: {Regex.Escape(port)}\\r?\\n(?<body>.*?)(?=\\r?\\n\\r?\\n|\\z)",
+                RegexOptions.CultureInvariant)
+            .Select(static match => match.Groups["body"].Value)
+            .Where(body => TryReadStatusValue(body, "Architecture") == triplet
+                && TryReadStatusValue(body, "Status") == "install ok installed");
     }
 
     /// <summary>
@@ -132,10 +140,8 @@ public static partial class VcpkgHeaderInventory
             .Select(path => Normalize(path.GetRelativePath(includeRoot).FullName))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        var versionParts = lockedVersion.Split('#', 2);
-        var version = versionParts[0];
-        var portVersion = versionParts.Length == 2 ? versionParts[1] : null;
-        VerifyPackageStatus(installationRoot, triplet, packageName, version, portVersion, lockedVersion);
+        var version = lockedVersion.Split('#', 2)[0];
+        VerifyPackageStatus(installationRoot, triplet, packageName, lockedVersion);
         var packaged = ReadPackageHeaders(installationRoot, triplet, packageName, packageRoot.Name, version);
         if (!installed.SequenceEqual(packaged, StringComparer.Ordinal))
         {
@@ -208,28 +214,15 @@ public static partial class VcpkgHeaderInventory
         in DirectoryPath installationRoot,
         string triplet,
         string packageName,
-        string version,
-        string? portVersion,
         string lockedVersion)
     {
-        var statusPath = installationRoot / "vcpkg" / new FileName("status");
-        if (!statusPath.Exists)
-        {
-            throw new InvalidOperationException($"The vcpkg installed-package status file '{statusPath}' was not found.");
-        }
-
-        var port = Regex.Escape(GetPortName(packageName));
-        var blocks = Regex.Matches(statusPath.ReadAllText(),
-                $"(?ms)^Package: {port}\\r?\\n(?<body>.*?)(?=\\r?\\n\\r?\\n|\\z)",
-                RegexOptions.CultureInvariant)
-            .Select(static match => match.Groups["body"].Value)
-            .Count(body => HasStatusValue(body, "Architecture", triplet)
-                && HasStatusValue(body, "Version", version)
-                && (portVersion is null
-                    ? !PortVersionStatusLine().IsMatch(body)
-                    : HasStatusValue(body, "Port-Version", portVersion))
-                && HasStatusValue(body, "Status", "install ok installed"));
-        if (blocks == 1)
+        var parts = lockedVersion.Split('#', 2);
+        var expectedVersion = parts[0];
+        var expectedPortVersion = parts.Length == 2 ? parts[1] : null;
+        var count = ReadInstalledStatusBlocks(installationRoot, triplet, packageName)
+            .Count(body => TryReadStatusValue(body, "Version") == expectedVersion
+                && TryReadStatusValue(body, "Port-Version") == expectedPortVersion);
+        if (count == 1)
         {
             return;
         }
@@ -250,14 +243,6 @@ public static partial class VcpkgHeaderInventory
 #pragma warning disable CA1308
         return packageName.ToLowerInvariant();
 #pragma warning restore CA1308
-    }
-
-    private static bool HasStatusValue(string block, string name, string value)
-    {
-        return Regex.IsMatch(
-            block,
-            $"(?m)^{Regex.Escape(name)}: {Regex.Escape(value)}\\r?$",
-            RegexOptions.CultureInvariant);
     }
 
     /// <summary>
@@ -344,7 +329,4 @@ public static partial class VcpkgHeaderInventory
 
     [GeneratedRegex("""(?m)^\s*#\s*include\s*[<"](?<path>[^>"]+)[>"]""", RegexOptions.CultureInvariant)]
     private static partial Regex HeaderInclude();
-
-    [GeneratedRegex("(?m)^Port-Version:", RegexOptions.CultureInvariant)]
-    private static partial Regex PortVersionStatusLine();
 }

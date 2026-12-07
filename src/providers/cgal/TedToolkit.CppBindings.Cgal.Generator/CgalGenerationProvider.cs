@@ -53,9 +53,6 @@ public sealed class CgalGenerationProvider : SemanticGenerationProvider
     public CgalGenerationInventory Inventory { get; }
 
     /// <inheritdoc />
-    public override IReadOnlyList<Type> PreparationModules { get; } = Array.Empty<Type>();
-
-    /// <inheritdoc />
     protected override Task<BindingProviderModel> CreateProviderModelAsync(CancellationToken cancellationToken)
     {
         return CreateProviderModelAsync(_options.NativeLibraryVersion, cancellationToken);

@@ -28,7 +28,13 @@ public abstract class SemanticGenerationProvider : IGenerationProvider
     protected BindingSemanticEngine SemanticEngine { get; }
 
     /// <inheritdoc />
-    public abstract IReadOnlyList<Type> PreparationModules { get; }
+    public virtual IReadOnlyList<Type> PreparationModules
+    {
+        get
+        {
+            return Array.Empty<Type>();
+        }
+    }
 
     /// <inheritdoc />
     public Task<GenerationPlan> CreatePlanAsync(CancellationToken cancellationToken)

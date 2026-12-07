@@ -277,14 +277,7 @@ public sealed class ClangRecordModelBuilder(
 
     private bool HasProvedFieldStorage(RecordModel record, FieldDecl field)
     {
-        if (!field.IsBitField && field.Type.CanonicalType is not ReferenceType)
-        {
-            return true;
-        }
-
-        using var target = field.TranslationUnit.Handle.TargetInfo;
-        var triple = target.Triple.CString;
-        if (target.PointerWidth == 64 && triple.Contains("windows-msvc", StringComparison.Ordinal))
+        if ((!field.IsBitField && field.Type.CanonicalType is not ReferenceType) || IsMsvcX64(field, out var triple))
         {
             return true;
         }
@@ -294,21 +287,18 @@ public sealed class ClangRecordModelBuilder(
         return false;
     }
 
+    private static bool IsMsvcX64(FieldDecl field, out string triple)
+    {
+        using var target = field.TranslationUnit.Handle.TargetInfo;
+        triple = target.Triple.CString;
+        return target.PointerWidth == 64 && triple.Contains("windows-msvc", StringComparison.Ordinal);
+    }
+
     private RecordModel[] GetNativeDependencyRecords(CXXRecordDecl record)
     {
         var dependencies = new HashSet<RecordModel>();
         var visitedTypes = new HashSet<CXType>();
-        if (record is ClassTemplateSpecializationDecl specialization)
-        {
-            foreach (var argument in specialization.TemplateArgs)
-            {
-                if (argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
-                {
-                    AddNativeDependency(argument.AsType, dependencies, visitedTypes);
-                }
-            }
-        }
-
+        AddTemplateTypeDependencies(record, dependencies, visitedTypes);
         foreach (var field in record.Fields)
         {
             AddNativeDependency(field.Type, dependencies, visitedTypes);
@@ -327,6 +317,23 @@ public sealed class ClangRecordModelBuilder(
             .Where(dependency => !ReferenceEquals(dependency, _recordNames[record.CanonicalDecl.Handle]))
             .OrderBy(static dependency => dependency.SourceHeader, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    private void AddTemplateTypeDependencies(
+        CXXRecordDecl record,
+        HashSet<RecordModel> dependencies,
+        HashSet<CXType> visitedTypes)
+    {
+        if (record is not ClassTemplateSpecializationDecl specialization)
+        {
+            return;
+        }
+
+        foreach (var argument in specialization.TemplateArgs.Where(static a =>
+                     a.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type))
+        {
+            AddNativeDependency(argument.AsType, dependencies, visitedTypes);
+        }
     }
 
     private void AddNativeDependency(
@@ -354,16 +361,7 @@ public sealed class ClangRecordModelBuilder(
             return;
         }
 
-        if (dependency is ClassTemplateSpecializationDecl specialization)
-        {
-            foreach (var argument in specialization.TemplateArgs)
-            {
-                if (argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
-                {
-                    AddNativeDependency(argument.AsType, dependencies, visitedTypes);
-                }
-            }
-        }
+        AddTemplateTypeDependencies(dependency, dependencies, visitedTypes);
 
         if (TryUnwrapRecord(dependency) is not { } unwrappedDependency
             || !HasDefinedTemplateArguments(unwrappedDependency)
@@ -400,23 +398,25 @@ public sealed class ClangRecordModelBuilder(
 
     private static bool HasPublicTemplateArguments(CXXRecordDecl record)
     {
-        if (record is not ClassTemplateSpecializationDecl specialization)
-        {
-            return false;
-        }
+        return record is ClassTemplateSpecializationDecl specialization
+            && IsPubliclyAccessibleTemplate(clang.getSpecializedCursorTemplate(specialization.Handle))
+            && AreTemplateArgumentsPublic(specialization, visited: null);
+    }
 
-        var templateCursor = clang.getSpecializedCursorTemplate(specialization.Handle);
-        if (!IsPubliclyAccessibleTemplate(templateCursor))
+    private static bool AreTemplateArgumentsPublic(
+        ClassTemplateSpecializationDecl specialization,
+        HashSet<CXCursor>? visited)
+    {
+        foreach (var argument in specialization.TemplateArgs)
         {
-            return false;
-        }
+            if (argument.Kind is not CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
+            {
+                continue;
+            }
 
-        foreach (var argument in specialization.TemplateArgs.Where(static argument =>
-                     argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type))
-        {
             var argumentType = argument.AsType.GetAddingType();
             if (argumentType?.AsCXXRecordDecl is { } argumentRecord
-                && !IsPubliclyAccessible(argumentRecord.Definition ?? argumentRecord))
+                && !IsPubliclyAccessible(argumentRecord.Definition ?? argumentRecord, visited ?? []))
             {
                 return false;
             }
@@ -501,34 +501,8 @@ public sealed class ClangRecordModelBuilder(
             return false;
         }
 
-        if (record is not ClassTemplateSpecializationDecl specialization)
-        {
-            return true;
-        }
-
-        foreach (var argument in specialization.TemplateArgs)
-        {
-            if (argument.Kind is not CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
-            {
-                continue;
-            }
-
-            var argumentType = argument.AsType.GetAddingType();
-            if (argumentType?.AsCXXRecordDecl is { } argumentRecord
-                && !IsPubliclyAccessible(argumentRecord.Definition ?? argumentRecord, visited))
-            {
-                return false;
-            }
-
-            if (argumentType is not null
-                && argumentType.TryGetEnumDecl(out var argumentEnum)
-                && !IsPubliclyAccessible(argumentEnum))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return record is not ClassTemplateSpecializationDecl specialization
+            || AreTemplateArgumentsPublic(specialization, visited);
     }
 
     private static bool IsPubliclyAccessible(EnumDecl declaration)
@@ -628,16 +602,8 @@ public sealed class ClangRecordModelBuilder(
 
         switch (type)
         {
-            case PointerType pointerType:
-                CollectRequiredHeaders(pointerType.PointeeType, headers, visitedTypes, visitedDecls);
-                return;
-
-            case LValueReferenceType lValueReferenceType:
-                CollectRequiredHeaders(lValueReferenceType.PointeeType, headers, visitedTypes, visitedDecls);
-                return;
-
-            case RValueReferenceType rValueReferenceType:
-                CollectRequiredHeaders(rValueReferenceType.PointeeType, headers, visitedTypes, visitedDecls);
+            case PointerType or LValueReferenceType or RValueReferenceType:
+                CollectRequiredHeaders(type.PointeeType, headers, visitedTypes, visitedDecls);
                 return;
 
             case TemplateSpecializationType templateSpecializationType:
@@ -865,25 +831,14 @@ public sealed class ClangRecordModelBuilder(
     private static string GetMethodSignatureKey(CXXMethodDecl method)
     {
         var methodType = GetMethodType(method);
-        return string.Join("|",
-        [
-            methodType.ToString(),
-            GetMethodName(method),
-            .. GetConversionReturnTypeSignatureParts(method, methodType),
-            .. method.Parameters.Select(static p => p.Type.ToPInvokeDataType().ToCode()),
-        ]);
-    }
-
-    private static IEnumerable<string> GetConversionReturnTypeSignatureParts(
-        CXXMethodDecl method,
-        MethodModelType methodType)
-    {
-        if (methodType is not (MethodModelType.IMPLICIT or MethodModelType.EXPLICIT))
+        var parts = new List<string>() { methodType.ToString(), GetMethodName(method), };
+        if (methodType is MethodModelType.IMPLICIT or MethodModelType.EXPLICIT)
         {
-            yield break;
+            parts.Add(method.ReturnType.ToPInvokeDataType().ToCode());
         }
 
-        yield return method.ReturnType.ToPInvokeDataType().ToCode();
+        parts.AddRange(method.Parameters.Select(static p => p.Type.ToPInvokeDataType().ToCode()));
+        return string.Join("|", parts);
     }
 
     private static int GetConstQualificationWeight(CXXMethodDecl method)
@@ -925,14 +880,11 @@ public sealed class ClangRecordModelBuilder(
             return false;
         }
 
-        return fpt.ExceptionSpecType switch
-        {
-            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_BasicNoexcept => true,
-            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_ComputedNoexcept => true,
-            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_NoThrow => true,
-            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_DynamicNone => true,
-            _ => false,
-        };
+        return fpt.ExceptionSpecType is
+            CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_BasicNoexcept
+            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_ComputedNoexcept
+            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_NoThrow
+            or CXCursor_ExceptionSpecificationKind.CXCursor_ExceptionSpecificationKind_DynamicNone;
     }
 
     private ParameterModel ToModel(
@@ -1095,26 +1047,20 @@ public sealed class ClangRecordModelBuilder(
         var depth = 0;
         for (var index = 0; index < parameterSource.Length; index++)
         {
-            switch (parameterSource[index])
+            var c = parameterSource[index];
+            if (c is '(' or '[' or '{' or '<')
             {
-                case '(':
-                case '[':
-                case '{':
-                case '<':
-                    depth++;
-                    break;
-
-                case ')':
-                case ']':
-                case '}':
-                case '>':
-                    depth--;
-                    break;
-
-                case '=' when depth is 0
-                                   && (index is 0 || parameterSource[index - 1] is not '!' and not '<' and not '>' and not '=')
-                                   && (index + 1 >= parameterSource.Length || parameterSource[index + 1] is not '='):
-                    return index;
+                depth++;
+            }
+            else if (c is ')' or ']' or '}' or '>')
+            {
+                depth--;
+            }
+            else if (c is '=' && depth is 0
+                     && (index is 0 || parameterSource[index - 1] is not ('!' or '<' or '>' or '='))
+                     && (index + 1 >= parameterSource.Length || parameterSource[index + 1] is not '='))
+            {
+                return index;
             }
         }
 
@@ -1133,16 +1079,14 @@ public sealed class ClangRecordModelBuilder(
         var alignment = clang.Type_getAlignOf(fieldDecl.Type.Handle);
         if (fieldDecl.Type.CanonicalType is ReferenceType)
         {
-            using var target = fieldDecl.TranslationUnit.Handle.TargetInfo;
-            var triple = target.Triple.CString;
-            if (target.PointerWidth != 64 || !triple.Contains("windows-msvc", StringComparison.Ordinal))
+            if (!IsMsvcX64(fieldDecl, out var triple))
             {
                 throw new NotSupportedException($"Reference member storage is not proved for target {triple}.");
             }
 
             // The supported MSVC x64 ABI stores references as naturally aligned addresses.
-            size = target.PointerWidth / 8;
-            alignment = size;
+            size = 8;
+            alignment = 8;
         }
 
         if (offset < 0 || size <= 0 || alignment <= 0)
@@ -1184,8 +1128,7 @@ public sealed class ClangRecordModelBuilder(
 
     private static long GetBitFieldStorageOffset(FieldDecl field, CXXRecordDecl record)
     {
-        using var target = field.TranslationUnit.Handle.TargetInfo;
-        if (target.PointerWidth != 64 || !target.Triple.CString.Contains("windows-msvc", StringComparison.Ordinal))
+        if (!IsMsvcX64(field, out _))
         {
             throw new NotSupportedException("Bitfield allocation units are only proved for MSVC x64.");
         }
@@ -1221,18 +1164,11 @@ public sealed class ClangRecordModelBuilder(
 
     private bool IsDefined(ClangSharp.Type type)
     {
-        if (IsAnonymousTypeName(type.CanonicalType.AsString))
-        {
-            return false;
-        }
-
         var addingType = type.CanonicalType.GetAddingType()?.CanonicalType;
-        if (addingType is null || IsAnonymousTypeName(addingType.AsString))
-        {
-            return false;
-        }
-
-        if (!ClangTypeExtensions.IsSupportedBuiltinKind(addingType.Kind))
+        if (addingType is null
+            || IsAnonymousTypeName(type.CanonicalType.AsString)
+            || IsAnonymousTypeName(addingType.AsString)
+            || !ClangTypeExtensions.IsSupportedBuiltinKind(addingType.Kind))
         {
             return false;
         }
@@ -1242,13 +1178,9 @@ public sealed class ClangRecordModelBuilder(
             return true;
         }
 
-        if (addingType.TryGetEnumDecl(out var enumDeclaration))
-        {
-            return IsPubliclyAccessible(enumDeclaration);
-        }
-
-        return TryUnwrapRecord(addingType.AsCXXRecordDecl?.Definition) is { } record
-               && IsPubliclyAccessible(record);
+        return addingType.TryGetEnumDecl(out var enumDeclaration)
+            ? IsPubliclyAccessible(enumDeclaration)
+            : TryUnwrapRecord(addingType.AsCXXRecordDecl?.Definition) is { } record && IsPubliclyAccessible(record);
     }
 
     private static bool IsAnonymousTypeName(string cppTypeName)
@@ -1259,54 +1191,22 @@ public sealed class ClangRecordModelBuilder(
 
     private bool ShouldIncludeMethod(CXXMethodDecl method, bool isAbstract)
     {
-        if (method is not (CXXConstructorDecl or CXXDestructorDecl) && !IsDefined(method.ReturnType))
-        {
-            return false;
-        }
-
-        if (method.Parameters.Any(p => !ShouldIncludeParameter(p, method.IsOverloadedOperator)))
-        {
-            return false;
-        }
-
-        if (method.Access is not CX_CXXAccessSpecifier.CX_CXXPublic)
-        {
-            return false;
-        }
-
-        if (method.IsDeleted || method.IsUnavailable || method.IsInvalidDecl)
-        {
-            return false;
-        }
-
-        if (method.OverloadedOperator
-            is CX_OverloadedOperatorKind.CX_OO_Call
-            or CX_OverloadedOperatorKind.CX_OO_Equal)
-        {
-            return false;
-        }
-
-        if (IsOperatorNewOrDelete(method))
-        {
-            return false;
-        }
-
-        if (isAbstract && method is CXXConstructorDecl or CXXDestructorDecl)
-        {
-            return false;
-        }
-
-        return true;
+        return (method is CXXConstructorDecl or CXXDestructorDecl || IsDefined(method.ReturnType))
+            && method.Parameters.All(p => ShouldIncludeParameter(p, method.IsOverloadedOperator))
+            && method.Access is CX_CXXAccessSpecifier.CX_CXXPublic
+            && !method.IsDeleted
+            && !method.IsUnavailable
+            && !method.IsInvalidDecl
+            && method.OverloadedOperator is not (CX_OverloadedOperatorKind.CX_OO_Call or CX_OverloadedOperatorKind.CX_OO_Equal)
+            && !IsOperatorNewOrDelete(method)
+            && (!isAbstract || method is not (CXXConstructorDecl or CXXDestructorDecl));
     }
 
     private bool ShouldIncludeParameter(ParmVarDecl parameter, bool allowUnnamed)
     {
-        if (!IsDefined(parameter.Type) || (!allowUnnamed && string.IsNullOrEmpty(parameter.Name)))
-        {
-            return false;
-        }
-
-        return !RequiresDeletedCopyForByValuePassing(parameter.Type);
+        return IsDefined(parameter.Type)
+            && (allowUnnamed || !string.IsNullOrEmpty(parameter.Name))
+            && !RequiresDeletedCopyForByValuePassing(parameter.Type);
     }
 
     private static bool RequiresDeletedCopyForByValuePassing(ClangSharp.Type type)
@@ -1345,42 +1245,26 @@ public sealed class ClangRecordModelBuilder(
 
     private static bool IsOperatorNewOrDelete(CXXMethodDecl method)
     {
-        if (!method.IsOverloadedOperator)
-        {
-            return false;
-        }
-
-        return method.OverloadedOperator switch
-        {
-            CX_OverloadedOperatorKind.CX_OO_New => true,
-            CX_OverloadedOperatorKind.CX_OO_Delete => true,
-            CX_OverloadedOperatorKind.CX_OO_Array_New => true,
-            CX_OverloadedOperatorKind.CX_OO_Array_Delete => true,
-            _ => false,
-        };
+        return method.IsOverloadedOperator
+            && method.OverloadedOperator is CX_OverloadedOperatorKind.CX_OO_New
+                or CX_OverloadedOperatorKind.CX_OO_Delete
+                or CX_OverloadedOperatorKind.CX_OO_Array_New
+                or CX_OverloadedOperatorKind.CX_OO_Array_Delete;
     }
 
     private static bool IsCompoundAssignmentOperator(CXXMethodDecl method)
     {
-        if (!method.IsOverloadedOperator)
-        {
-            return false;
-        }
-
-        return method.OverloadedOperator switch
-        {
-            CX_OverloadedOperatorKind.CX_OO_PlusEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_MinusEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_StarEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_SlashEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_PercentEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_CaretEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_AmpEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_PipeEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_LessLessEqual => true,
-            CX_OverloadedOperatorKind.CX_OO_GreaterGreaterEqual => true,
-            _ => false,
-        };
+        return method.IsOverloadedOperator
+            && method.OverloadedOperator is CX_OverloadedOperatorKind.CX_OO_PlusEqual
+                or CX_OverloadedOperatorKind.CX_OO_MinusEqual
+                or CX_OverloadedOperatorKind.CX_OO_StarEqual
+                or CX_OverloadedOperatorKind.CX_OO_SlashEqual
+                or CX_OverloadedOperatorKind.CX_OO_PercentEqual
+                or CX_OverloadedOperatorKind.CX_OO_CaretEqual
+                or CX_OverloadedOperatorKind.CX_OO_AmpEqual
+                or CX_OverloadedOperatorKind.CX_OO_PipeEqual
+                or CX_OverloadedOperatorKind.CX_OO_LessLessEqual
+                or CX_OverloadedOperatorKind.CX_OO_GreaterGreaterEqual;
     }
 
     private CXXRecordDecl UnwrapRecord(CXXRecordDecl record)
@@ -1394,22 +1278,14 @@ public sealed class ClangRecordModelBuilder(
 
     private CXXRecordDecl? TryUnwrapRecord(CXXRecordDecl? record)
     {
-        if (record is null)
-        {
-            return null;
-        }
-
-        if ((record.Definition ?? record) is not ClassTemplateSpecializationDecl classTemplateSpecializationDecl)
+        if (record is null
+            || (record.Definition ?? record) is not ClassTemplateSpecializationDecl specialization
+            || !IsHandleSpecialization(specialization))
         {
             return record;
         }
 
-        if (!IsHandleSpecialization(classTemplateSpecializationDecl))
-        {
-            return record;
-        }
-
-        return classTemplateSpecializationDecl.TryGetHandleElementType(_policy.IntrusiveHandlePrefixes, out var elementType)
+        return specialization.TryGetHandleElementType(_policy.IntrusiveHandlePrefixes, out var elementType)
             ? elementType.AsCXXRecordDecl?.Definition
             : null;
     }
@@ -1432,19 +1308,14 @@ public sealed class ClangRecordModelBuilder(
             Name = enumDecl.QualifiedName.ToValidCSharpName(),
             SourceType = enumDecl.QualifiedName,
             UnderlyingType = builtinType.ToDataType(),
-            Members = enumDecl.Enumerators.Select(ToEnumMember).ToArray(),
-        };
-    }
-
-    private static EnumMemberModel ToEnumMember(EnumConstantDecl enumConstant)
-    {
-        return new()
-        {
-            DescriptionItems = enumConstant.ToCommentProjection().DescriptionItems,
-            Name = enumConstant.Name,
-            Value = enumConstant.IsUnsigned
-                ? enumConstant.UnsignedInitVal.ToLiteral()
-                : enumConstant.InitVal.ToLiteral(),
+            Members = enumDecl.Enumerators.Select(static enumConstant => new EnumMemberModel()
+            {
+                DescriptionItems = enumConstant.ToCommentProjection().DescriptionItems,
+                Name = enumConstant.Name,
+                Value = enumConstant.IsUnsigned
+                    ? enumConstant.UnsignedInitVal.ToLiteral()
+                    : enumConstant.InitVal.ToLiteral(),
+            }).ToArray(),
         };
     }
 }

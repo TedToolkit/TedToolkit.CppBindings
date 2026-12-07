@@ -38,18 +38,18 @@ public static class BindingSemanticProfiles
         Func<string, string>? managedStem = null,
         Func<string, string>? nativeStem = null)
     {
-        var typeRules = typeProjection is null
-            ? new IBindingTypeRule[] { new DelegateTypeRule(static type => new(type.NativeName, type.NativeName)), }
-            : [new DelegateTypeRule(typeProjection),];
-        var layout = new DelegateLayoutPolicy(layoutAdmission ?? AdmitManagedAlignment);
-        var template = new DelegateTemplatePolicy(templateAdmission ?? AdmitClosedTemplates);
-        var managedEmitter = new DelegateEmitterPrimitive(
-            ManagedSourceStem,
-            managedStem ?? DefaultSourceStem);
-        var nativeEmitter = new DelegateEmitterPrimitive(
-            NativeSourceStem,
-            nativeStem ?? DefaultSourceStem);
-        return new(typeRules, layout, template, [managedEmitter, nativeEmitter,]);
+        var policy = new DelegateSemanticPolicy(
+            typeProjection ?? (static type => new(type.NativeName, type.NativeName)),
+            layoutAdmission ?? AdmitManagedAlignment,
+            templateAdmission ?? AdmitClosedTemplates);
+        return new(
+            [policy,],
+            policy,
+            policy,
+            [
+                new DelegateEmitterPrimitive(ManagedSourceStem, managedStem ?? DefaultSourceStem),
+                new DelegateEmitterPrimitive(NativeSourceStem, nativeStem ?? DefaultSourceStem),
+            ]);
     }
 
     /// <summary>
@@ -64,19 +64,18 @@ public static class BindingSemanticProfiles
     {
         if (!admitAllLayouts)
         {
-            return new(
-                [],
-                new DelegateLayoutPolicy(static _ => BindingAdmission.Reject("No declaration layouts.")),
-                new DelegateTemplatePolicy(static _ => BindingAdmission.Reject("No template declarations.")),
-                []);
+            var rejectPolicy = new DelegateSemanticPolicy(
+                static type => new(type.NativeName, type.NativeName),
+                static _ => BindingAdmission.Reject("No declaration layouts."),
+                static _ => BindingAdmission.Reject("No template declarations."));
+            return new([], rejectPolicy, rejectPolicy, []);
         }
 
         return Create(
             layoutAdmission: static _ => BindingAdmission.Admitted,
             templateAdmission: template => template.IsClosed
                 ? BindingAdmission.Admitted
-                : BindingAdmission.Reject(closedTemplateRejectionReason
-                    ?? "Only closed templates are admitted."));
+                : BindingAdmission.Reject(closedTemplateRejectionReason ?? "Only closed templates are admitted."));
     }
 
     /// <summary>
@@ -89,8 +88,7 @@ public static class BindingSemanticProfiles
         ArgumentNullException.ThrowIfNull(layout);
         return layout.Alignment is 1 or 2 or 4 or 8
             ? BindingAdmission.Admitted
-            : BindingAdmission.Reject(
-                $"Native alignment {layout.Alignment} is not supported by managed storage.");
+            : BindingAdmission.Reject($"Native alignment {layout.Alignment} is not supported by managed storage.");
     }
 
     /// <summary>
@@ -130,28 +128,26 @@ public static class BindingSemanticProfiles
         return value.Replace("::", "_", StringComparison.Ordinal);
     }
 
-    private sealed class DelegateTypeRule(Func<CppTypeDescriptor, BindingTypeProjection> project) : IBindingTypeRule
+    private sealed class DelegateSemanticPolicy(
+        Func<CppTypeDescriptor, BindingTypeProjection> project,
+        Func<BindingLayoutDescriptor, BindingAdmission> admitLayout,
+        Func<BindingTemplateDescriptor, BindingAdmission> admitTemplate)
+        : IBindingTypeRule, IBindingLayoutPolicy, IBindingTemplatePolicy
     {
         public bool TryResolve(CppTypeDescriptor type, out BindingTypeProjection? projection)
         {
             projection = project(type);
             return true;
         }
-    }
 
-    private sealed class DelegateLayoutPolicy(Func<BindingLayoutDescriptor, BindingAdmission> admit) : IBindingLayoutPolicy
-    {
         public BindingAdmission Admit(BindingLayoutDescriptor layout)
         {
-            return admit(layout);
+            return admitLayout(layout);
         }
-    }
 
-    private sealed class DelegateTemplatePolicy(Func<BindingTemplateDescriptor, BindingAdmission> admit) : IBindingTemplatePolicy
-    {
         public BindingAdmission Admit(BindingTemplateDescriptor template)
         {
-            return admit(template);
+            return admitTemplate(template);
         }
     }
 

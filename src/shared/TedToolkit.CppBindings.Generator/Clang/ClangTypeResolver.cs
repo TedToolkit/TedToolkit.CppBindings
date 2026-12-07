@@ -99,16 +99,8 @@ public sealed class ClangTypeResolver(IEnumerable<IClangTypeRule> typeRules)
         {
             switch (current)
             {
-                case PointerType pointerType:
-                    current = pointerType.PointeeType;
-                    continue;
-
-                case LValueReferenceType lValueReferenceType:
-                    current = lValueReferenceType.PointeeType;
-                    continue;
-
-                case RValueReferenceType rValueReferenceType:
-                    current = rValueReferenceType.PointeeType;
+                case PointerType or LValueReferenceType or RValueReferenceType:
+                    current = current.PointeeType;
                     continue;
 
                 case ParenType parenType:

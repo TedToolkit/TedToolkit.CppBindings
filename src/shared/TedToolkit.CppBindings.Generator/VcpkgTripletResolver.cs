@@ -14,24 +14,38 @@ namespace TedToolkit.CppBindings.Generator;
 /// </summary>
 public static class VcpkgTripletResolver
 {
-    private const string InstalledFolderName = "installed";
-
     /// <summary>
     /// Resolves the best installed triplet containing the specified package include subdirectory.
     /// </summary>
     /// <param name="packageIncludeDirectory">The package directory name under <c>include/</c>.</param>
     /// <param name="vcpkgRoot">Optional vcpkg root; defaults to <c>VCPKG_ROOT</c>.</param>
     /// <returns>The selected vcpkg triplet.</returns>
+    /// <exception cref="InvalidOperationException">The operating system is unsupported or no compatible triplet is installed.</exception>
     public static string GetTriplet(string packageIncludeDirectory, string? vcpkgRoot = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageIncludeDirectory);
-        var root = string.IsNullOrWhiteSpace(vcpkgRoot)
-            ? VcpkgHeaderInventory.ResolveRoot().FullName
-            : vcpkgRoot;
-        var installedTriplets = GetInstalledTriplets(root, packageIncludeDirectory);
+        var root = string.IsNullOrWhiteSpace(vcpkgRoot) ? VcpkgHeaderInventory.ResolveRoot().FullName : vcpkgRoot;
+        OSPlatform platform;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            platform = OSPlatform.Windows;
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        {
+            platform = OSPlatform.Linux;
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            platform = OSPlatform.OSX;
+        }
+        else
+        {
+            throw new InvalidOperationException("Can't identify which system it is.");
+        }
+
         return SelectBestTriplet(
-            installedTriplets,
-            GetCurrentOsPlatform(),
+            GetInstalledTriplets(root, packageIncludeDirectory),
+            platform,
             RuntimeInformation.ProcessArchitecture,
             packageIncludeDirectory);
     }
@@ -45,9 +59,10 @@ public static class VcpkgTripletResolver
     /// <param name="packageLabel">Optional package name included in error messages.</param>
     /// <returns>The selected triplet.</returns>
     /// <exception cref="InvalidOperationException">No compatible triplet is installed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The architecture is unsupported.</exception>
     public static string SelectBestTriplet(
         IEnumerable<string> installedTriplets,
-        OSPlatform osPlatform,
+        in OSPlatform osPlatform,
         Architecture architecture,
         string packageLabel = "package")
     {
@@ -62,24 +77,32 @@ public static class VcpkgTripletResolver
             throw new InvalidOperationException($"Could not find an installed {packageLabel} triplet.");
         }
 
-        foreach (var preferredTriplet in GetPreferredTriplets(osPlatform, architecture))
+        var archPrefix = architecture switch
         {
-            var exactMatch = candidates.FirstOrDefault(
-                installedTriplet => string.Equals(installedTriplet, preferredTriplet, StringComparison.OrdinalIgnoreCase));
-            if (exactMatch is not null)
+            Architecture.X64 => "x64",
+            Architecture.X86 => "x86",
+            Architecture.Arm64 => "arm64",
+            Architecture.Arm => "arm",
+            _ => throw new ArgumentOutOfRangeException(nameof(architecture), architecture, "Unsupported architecture."),
+        };
+        var (platformToken, suffixes) = GetPlatformTriplets(osPlatform);
+        foreach (var suffix in suffixes)
+        {
+            var preferred = archPrefix + suffix;
+            var exact = candidates.FirstOrDefault(
+                item => string.Equals(item, preferred, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null)
             {
-                return exactMatch;
+                return exact;
             }
         }
 
-        var compatibleTriplet = candidates
-            .Where(triplet => IsCompatibleWithPlatform(triplet, osPlatform))
-            .OrderByDescending(triplet => HasArchitecturePrefix(triplet, architecture))
-            .ThenBy(IsNotStaticTriplet)
+        return candidates
+            .Where(triplet => triplet.Contains(platformToken, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(triplet => triplet.StartsWith(archPrefix + "-", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(static triplet => !triplet.Contains("-static", StringComparison.OrdinalIgnoreCase))
             .ThenBy(static triplet => triplet, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault();
-
-        return compatibleTriplet ?? candidates[0];
+            .FirstOrDefault() ?? candidates[0];
     }
 
     /// <summary>
@@ -92,7 +115,7 @@ public static class VcpkgTripletResolver
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(vcpkgRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(packageIncludeDirectory);
-        var installedFolder = Path.Combine(vcpkgRoot, InstalledFolderName);
+        var installedFolder = Path.Combine(vcpkgRoot, "installed");
         if (!Directory.Exists(installedFolder))
         {
             return [];
@@ -100,110 +123,28 @@ public static class VcpkgTripletResolver
 
         return Directory.EnumerateDirectories(installedFolder)
             .Select(Path.GetFileName)
-            .Where(folderName => !string.IsNullOrWhiteSpace(folderName)
-                && Directory.Exists(Path.Combine(installedFolder, folderName, "include", packageIncludeDirectory)))
-            .Select(static folderName => folderName!);
+            .Where(name => !string.IsNullOrWhiteSpace(name)
+                && Directory.Exists(Path.Combine(installedFolder, name, "include", packageIncludeDirectory)))
+            .Select(static name => name!);
     }
 
-    private static IEnumerable<string> GetPreferredTriplets(in OSPlatform osPlatform, Architecture architecture)
+    private static (string Token, string[] Suffixes) GetPlatformTriplets(in OSPlatform osPlatform)
     {
-        var architecturePrefix = GetArchitecturePrefix(architecture);
         if (osPlatform == OSPlatform.Windows)
         {
-            return
-            [
-                $"{architecturePrefix}-windows",
-                $"{architecturePrefix}-windows-static",
-                $"{architecturePrefix}-windows-static-md",
-            ];
+            return ("-windows", ["-windows", "-windows-static", "-windows-static-md",]);
         }
 
         if (osPlatform == OSPlatform.Linux)
         {
-            return
-            [
-                $"{architecturePrefix}-linux",
-                $"{architecturePrefix}-linux-release",
-            ];
+            return ("-linux", ["-linux", "-linux-release",]);
         }
 
         if (osPlatform == OSPlatform.OSX)
         {
-            return
-            [
-                $"{architecturePrefix}-osx",
-                $"{architecturePrefix}-osx-static",
-            ];
+            return ("-osx", ["-osx", "-osx-static",]);
         }
 
         throw new InvalidOperationException("Can't identify which system it is.");
-    }
-
-    private static OSPlatform GetCurrentOsPlatform()
-    {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            return OSPlatform.Windows;
-        }
-
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-        {
-            return OSPlatform.Linux;
-        }
-
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-        {
-            return OSPlatform.OSX;
-        }
-
-        throw new InvalidOperationException("Can't identify which system it is.");
-    }
-
-    private static string GetArchitecturePrefix(Architecture architecture)
-    {
-        return architecture switch
-        {
-            Architecture.X64 => "x64",
-            Architecture.X86 => "x86",
-            Architecture.Arm64 => "arm64",
-            Architecture.Arm => "arm",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(architecture),
-                architecture,
-                "Unsupported architecture."),
-        };
-    }
-
-    private static bool HasArchitecturePrefix(string triplet, Architecture architecture)
-    {
-        return triplet.StartsWith(GetArchitecturePrefix(architecture) + "-", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsCompatibleWithPlatform(string triplet, in OSPlatform osPlatform)
-    {
-        string platformToken;
-        if (osPlatform == OSPlatform.Windows)
-        {
-            platformToken = "-windows";
-        }
-        else if (osPlatform == OSPlatform.Linux)
-        {
-            platformToken = "-linux";
-        }
-        else if (osPlatform == OSPlatform.OSX)
-        {
-            platformToken = "-osx";
-        }
-        else
-        {
-            throw new InvalidOperationException("Can't identify which system it is.");
-        }
-
-        return triplet.Contains(platformToken, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsNotStaticTriplet(string triplet)
-    {
-        return !triplet.Contains("-static", StringComparison.OrdinalIgnoreCase);
     }
 }

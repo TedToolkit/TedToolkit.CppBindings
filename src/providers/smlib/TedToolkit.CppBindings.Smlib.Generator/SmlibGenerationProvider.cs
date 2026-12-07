@@ -56,9 +56,6 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
     }
 
     /// <inheritdoc />
-    public override IReadOnlyList<Type> PreparationModules { get; } = Array.Empty<Type>();
-
-    /// <inheritdoc />
     protected override Task<BindingProviderModel> CreateProviderModelAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -96,7 +93,7 @@ public sealed class SmlibGenerationProvider : SemanticGenerationProvider
             NativeErrorPreamble = "",
         };
         return new(
-            [], [], profile, [], [], [], "managed-source-stem", "native-source-stem",
+            [], [], profile, [], [], [], BindingSemanticProfiles.ManagedSourceStem, BindingSemanticProfiles.NativeSourceStem,
             CreateNativeProject(), [CreateApi(),]);
     }
 

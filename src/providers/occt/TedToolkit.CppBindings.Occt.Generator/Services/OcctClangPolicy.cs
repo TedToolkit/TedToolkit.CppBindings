@@ -91,6 +91,14 @@ internal static class OcctClangPolicy
                || record.Type.CppTypeName != "BRepGraph_CacheMesh";
     }
 
+    private static readonly (string Marker, string Header)[] PrerequisiteHeaders =
+    [
+        ("OCCT_DUMP_", "Standard_Dump.hxx"),
+        ("NCollection_List<TopoDS_Shape>", "TopoDS_Shape.hxx"),
+        ("TopoDS_TShape.hxx", "TopoDS_Shape.hxx"),
+        ("XCAFDoc_AssemblyIterator.hxx", "TDF_Label.hxx"),
+    ];
+
     private static void CollectOcctExtraHeaders(
         CXXRecordDecl record,
         HashSet<string> headers,
@@ -101,10 +109,13 @@ internal static class OcctClangPolicy
         if (File.Exists(sourceHeader))
         {
             var source = File.ReadAllText(sourceHeader);
-            AddPrerequisiteHeader(source, "OCCT_DUMP_", "Standard_Dump.hxx", headers);
-            AddPrerequisiteHeader(source, "NCollection_List<TopoDS_Shape>", "TopoDS_Shape.hxx", headers);
-            AddPrerequisiteHeader(source, "TopoDS_TShape.hxx", "TopoDS_Shape.hxx", headers);
-            AddPrerequisiteHeader(source, "XCAFDoc_AssemblyIterator.hxx", "TDF_Label.hxx", headers);
+            foreach (var (marker, header) in PrerequisiteHeaders)
+            {
+                if (source.Contains(marker, StringComparison.Ordinal))
+                {
+                    _ = headers.Add(header);
+                }
+            }
         }
 
         var includeFolder = getOcctIncludeFolder();
@@ -123,15 +134,6 @@ internal static class OcctClangPolicy
         }
     }
 
-    private static void AddPrerequisiteHeader(
-        string source,
-        string marker,
-        string header,
-        HashSet<string> headers)
-    {
-        _ = source.Contains(marker, StringComparison.Ordinal) && headers.Add(header);
-    }
-
     private static bool IsInstantiableOcctTemplateMember(
         CXXRecordDecl record,
         string cppTypeName,
@@ -142,25 +144,13 @@ internal static class OcctClangPolicy
             return method.MethodName is not "Dump" || method.Parameters.Count is not 0;
         }
 
-        if (cppTypeName is "NCollection_CellFilter<BRepExtrema_VertexInspector>")
-        {
-            return method.MethodName is not "Remove";
-        }
-
-        if (cppTypeName is "NCollection_Vec3<unsigned long>" or "NCollection_Vec3<unsigned long long>")
-        {
-            return method.MethodName is not "cwiseAbs";
-        }
-
-        if (cppTypeName is "BVH_PairTraverse<double, 3>"
-            && method.MethodName is "Select"
-            && method.Parameters.Count is 0)
-        {
-            return false;
-        }
-
-        if (cppTypeName.StartsWith("std::unique_ptr<Geom_OsculatingSurface", StringComparison.Ordinal)
-            && method.Type is MethodModelType.DELETE)
+        if ((cppTypeName is "NCollection_CellFilter<BRepExtrema_VertexInspector>" && method.MethodName is "Remove")
+            || (cppTypeName is "NCollection_Vec3<unsigned long>" or "NCollection_Vec3<unsigned long long>"
+                && method.MethodName is "cwiseAbs")
+            || (cppTypeName is "BVH_PairTraverse<double, 3>" && method.MethodName is "Select"
+                && method.Parameters.Count is 0)
+            || (cppTypeName.StartsWith("std::unique_ptr<Geom_OsculatingSurface", StringComparison.Ordinal)
+                && method.Type is MethodModelType.DELETE))
         {
             return false;
         }
@@ -182,17 +172,9 @@ internal static class OcctClangPolicy
             }
         }
 
-        if (cppTypeName is not "NCollection_Sequence<CSLib_Class2d>")
-        {
-            return true;
-        }
-
-        if (method.MethodName is "Assign" or "SetValue")
-        {
-            return false;
-        }
-
-        return method.MethodName is not ("Append" or "Prepend" or "InsertBefore" or "InsertAfter")
-               || !method.Parameters.Any(parameter => parameter.Type.CppValueTypeName == cppTypeName);
+        return cppTypeName is not "NCollection_Sequence<CSLib_Class2d>"
+            || (method.MethodName is not ("Assign" or "SetValue")
+                && (method.MethodName is not ("Append" or "Prepend" or "InsertBefore" or "InsertAfter")
+                    || !method.Parameters.Any(parameter => parameter.Type.CppValueTypeName == cppTypeName)));
     }
 }

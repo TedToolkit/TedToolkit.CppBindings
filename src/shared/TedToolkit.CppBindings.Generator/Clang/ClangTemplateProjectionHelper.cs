@@ -25,6 +25,8 @@ internal static class ClangTemplateProjectionHelper
 {
     private static readonly Regex NativeIdentifierRegex = new("[A-Za-z_][A-Za-z0-9_]*");
 
+    private static readonly int[] CandidatePacks = [8, 4, 2, 1,];
+
     /// <summary>
     /// Creates a generic template projection for a class template specialization when eligible.
     /// </summary>
@@ -67,28 +69,19 @@ internal static class ClangTemplateProjectionHelper
             var parameterName = string.IsNullOrWhiteSpace(parameters[index].Name)
                 ? $"T{index + 1}"
                 : parameters[index].Name.ToValidCSharpName();
-            var argument = arguments[index];
-            var nativeArgument = nativeSpellings[index];
-            if (parameters[index] is TemplateTypeParmDecl
-                && IsManagedGenericArgument(argument, resolver, out var closedCSharpType))
+            var closedCSharpType = "";
+            var isGeneric = parameters[index] is TemplateTypeParmDecl
+                && IsManagedGenericArgument(arguments[index], resolver, out closedCSharpType);
+            projections[index] = new()
             {
-                projections[index] = new()
-                {
-                    ParameterName = parameterName,
-                    NativeArgument = nativeArgument,
-                    ClosedCSharpType = closedCSharpType,
-                    Kind = TemplateArgumentProjectionKind.Generic,
-                };
+                ParameterName = parameterName,
+                NativeArgument = nativeSpellings[index],
+                ClosedCSharpType = isGeneric ? closedCSharpType : "",
+                Kind = isGeneric ? TemplateArgumentProjectionKind.Generic : TemplateArgumentProjectionKind.Fixed,
+            };
+            if (isGeneric)
+            {
                 genericCount++;
-            }
-            else
-            {
-                projections[index] = new()
-                {
-                    ParameterName = parameterName,
-                    NativeArgument = nativeArgument,
-                    Kind = TemplateArgumentProjectionKind.Fixed,
-                };
             }
         }
 
@@ -312,39 +305,22 @@ internal static class ClangTemplateProjectionHelper
                      .Where(static record => record.TemplateProjection is not null)
                      .GroupBy(static record => record.TemplateProjection!.FamilyName, StringComparer.Ordinal))
         {
-            var shapes = family.Select(GetTemplatePhysicalShape)
-                .Distinct(StringComparer.Ordinal)
-                .Take(2)
-                .Count();
-            var pack = GetCommonTemplatePacking(family.ToArray());
-            if (shapes < 2 && pack > 0)
+            var members = family.ToArray();
+            var pack = members.Select(GetTemplatePhysicalShape).Distinct(StringComparer.Ordinal).Skip(1).Any()
+                ? 0
+                : CandidatePacks.FirstOrDefault(p => members.All(r => MatchesSequentialPacking(r, p)));
+            foreach (var specialization in members)
             {
-                foreach (var specialization in family)
+                if (pack > 0)
                 {
                     specialization.TemplateProjection!.ManagedPack = pack;
                 }
-
-                continue;
-            }
-
-            foreach (var specialization in family)
-            {
-                KeepClosed(specialization);
+                else
+                {
+                    KeepClosed(specialization);
+                }
             }
         }
-    }
-
-    private static int GetCommonTemplatePacking(IReadOnlyList<RecordModel> family)
-    {
-        foreach (var pack in new[] { 8, 4, 2, 1, })
-        {
-            if (family.All(record => MatchesSequentialPacking(record, pack)))
-            {
-                return pack;
-            }
-        }
-
-        return 0;
     }
 
     private static bool MatchesSequentialPacking(RecordModel record, int pack)
@@ -525,12 +501,7 @@ internal static class ClangTemplateProjectionHelper
             result.Add(GetTemplateArgumentFallback(arguments[result.Count]));
         }
 
-        if (result.Count > arguments.Count)
-        {
-            result.RemoveRange(arguments.Count, result.Count - arguments.Count);
-        }
-
-        return result.ToArray();
+        return result.Take(arguments.Count).ToArray();
     }
 
     private static List<string> SplitInnermostTemplateArguments(string nativeTypeName)
@@ -543,23 +514,17 @@ internal static class ClangTemplateProjectionHelper
 
         var depth = 0;
         var open = -1;
-        for (var index = close; index >= 0; index--)
+        for (var index = close; index >= 0 && open < 0; index--)
         {
-            switch (nativeTypeName[index])
+            depth += nativeTypeName[index] switch
             {
-                case '>':
-                    depth++;
-                    break;
-
-                case '<':
-                    depth--;
-                    if (depth is 0)
-                    {
-                        open = index;
-                        index = -1;
-                    }
-
-                    break;
+                '>' => 1,
+                '<' => -1,
+                _ => 0,
+            };
+            if (depth is 0 && nativeTypeName[index] is '<')
+            {
+                open = index;
             }
         }
 
@@ -574,26 +539,19 @@ internal static class ClangTemplateProjectionHelper
         depth = 0;
         for (var index = 0; index < contents.Length; index++)
         {
-            switch (contents[index])
+            var c = contents[index];
+            if (c is '<' or '(' or '[' or '{')
             {
-                case '<':
-                case '(':
-                case '[':
-                case '{':
-                    depth++;
-                    break;
-
-                case '>':
-                case ')':
-                case ']':
-                case '}':
-                    depth--;
-                    break;
-
-                case ',' when depth is 0:
-                    result.Add(contents[start..index].Trim().ToString());
-                    start = index + 1;
-                    break;
+                depth++;
+            }
+            else if (c is '>' or ')' or ']' or '}')
+            {
+                depth--;
+            }
+            else if (c is ',' && depth is 0)
+            {
+                result.Add(contents[start..index].Trim().ToString());
+                start = index + 1;
             }
         }
 

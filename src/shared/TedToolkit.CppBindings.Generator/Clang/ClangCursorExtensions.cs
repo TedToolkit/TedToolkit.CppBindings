@@ -140,9 +140,7 @@ public static class ClangCursorExtensions
     public static bool TryGetRelativeHeader(this CXCursor cursor, string includeRoot, out string header)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(includeRoot);
-        clang.getCursorLocation(cursor).GetFileLocation(out var file, out _, out _, out _);
-        using var name = file.Name;
-        var path = name.CString;
+        var path = GetLocationPath(cursor);
         if (string.IsNullOrWhiteSpace(path))
         {
             header = "";
@@ -171,8 +169,7 @@ public static class ClangCursorExtensions
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentException.ThrowIfNullOrWhiteSpace(extension);
-        clang.getCursorLocation(declaration).GetFileLocation(out var file, out _, out _, out _);
-        var path = file.Name.CString;
+        var path = GetLocationPath(declaration);
         return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
                && path.Length > root.Length
                && (path[root.Length] is '\\' or '/')
@@ -221,20 +218,12 @@ public static class ClangCursorExtensions
     {
         ArgumentNullException.ThrowIfNull(specialization);
         ArgumentNullException.ThrowIfNull(handlePrefixes);
-        if (MatchesPrefix(specialization.TypeForDecl.AsString, handlePrefixes))
-        {
-            foreach (var argument in specialization.TemplateArgs)
-            {
-                if (argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
-                {
-                    elementType = argument.AsType;
-                    return true;
-                }
-            }
-        }
-
-        elementType = null;
-        return false;
+        elementType = MatchesPrefix(specialization.TypeForDecl.AsString, handlePrefixes)
+            ? specialization.TemplateArgs
+                .FirstOrDefault(static argument => argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
+                ?.AsType
+            : null;
+        return elementType is not null;
     }
 
     /// <summary>
@@ -247,15 +236,14 @@ public static class ClangCursorExtensions
     {
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(prefixes);
-        foreach (var prefix in prefixes)
-        {
-            if (value.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
+        return prefixes.Any(prefix => value.StartsWith(prefix, StringComparison.Ordinal));
+    }
 
-        return false;
+    private static string GetLocationPath(CXCursor cursor)
+    {
+        clang.getCursorLocation(cursor).GetFileLocation(out var file, out _, out _, out _);
+        using var name = file.Name;
+        return name.CString;
     }
 
     private static CXCursor GetAccessScopeParent(CXCursor cursor)

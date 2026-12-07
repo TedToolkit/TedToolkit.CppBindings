@@ -153,8 +153,8 @@ internal static class CgalSemanticCatalog
         IReadOnlyCollection<CgalDeclarationDisposition> admitted)
     {
         var ids = admitted.Select(static item => item.Id).ToHashSet(StringComparer.Ordinal);
-        var point2 = CreatePoint2(ids);
-        var point3 = CreatePoint3(ids);
+        var point2 = CreatePoint(ids, 2);
+        var point3 = CreatePoint(ids, 3);
         var segment2 = CreateSegment2(ids, point2);
         var intersection = CreateIntersection(ids, point2, segment2);
         var kernel = CreateKernel(ids, point2, point3, segment2, intersection);
@@ -236,88 +236,45 @@ internal static class CgalSemanticCatalog
                 .Select(static item => item!.Type.CppTypeName)));
     }
 
-    private static RecordModel? CreatePoint2(HashSet<string> ids)
+    private static RecordModel? CreatePoint(HashSet<string> ids, int dimension)
     {
-        if (!ids.Contains("point-2"))
+        var prefix = $"point-{dimension}";
+        if (!ids.Contains(prefix))
         {
             return null;
         }
 
-        var record = CreateRecord("Point_2", 16, 8);
-        record.FieldModels =
-        [
-            Field("StorageX", null, 0, Double()),
-            Field("StorageY", null, 8, Double()),
-        ];
+        (string Upper, string Lower)[] axes = dimension is 2
+            ? [("X", "x"), ("Y", "y"),]
+            : [("X", "x"), ("Y", "y"), ("Z", "z"),];
+        var fields = axes.Select(static (axis, index) => Field("Storage" + axis.Upper, null, index * 8L, Scalar("double"))).ToArray();
         var methods = new List<MethodModel>();
-        if (ids.Contains("point-2-constructor"))
-        {
-            methods.Add(Constructor("Cgal_Point2_Create", [Parameter("x", Double()), Parameter("y", Double()),]));
-        }
-
-        if (ids.Contains("point-2-cartesian"))
-        {
-            methods.Add(Method("Cartesian", "Cgal_Point2_Cartesian", Double(), false, [Parameter("index", Int()),]));
-        }
-
-        if (ids.Contains("point-2-x"))
-        {
-            methods.Add(Method("X", "Cgal_Point2_X", ConstReference(Double()), false, []));
-        }
-
-        if (ids.Contains("point-2-y"))
-        {
-            methods.Add(Method("Y", "Cgal_Point2_Y", ConstReference(Double()), false, []));
-        }
-
-        record.MethodModels = Array.AsReadOnly(methods.ToArray());
-        return record;
-    }
-
-    private static RecordModel? CreatePoint3(HashSet<string> ids)
-    {
-        if (!ids.Contains("point-3"))
-        {
-            return null;
-        }
-
-        var record = CreateRecord("Point_3", 24, 8);
-        record.FieldModels =
-        [
-            Field("StorageX", null, 0, Double()),
-            Field("StorageY", null, 8, Double()),
-            Field("StorageZ", null, 16, Double()),
-        ];
-        var methods = new List<MethodModel>();
-        if (ids.Contains("point-3-constructor"))
+        if (ids.Contains($"{prefix}-constructor"))
         {
             methods.Add(Constructor(
-                "Cgal_Point3_Create",
-                [Parameter("x", Double()), Parameter("y", Double()), Parameter("z", Double()),]));
+                $"Cgal_Point{dimension}_Create",
+                axes.Select(static axis => Parameter(axis.Lower, Scalar("double"))).ToArray()));
         }
 
-        if (ids.Contains("point-3-cartesian"))
+        if (ids.Contains($"{prefix}-cartesian"))
         {
-            methods.Add(Method("Cartesian", "Cgal_Point3_Cartesian", Double(), false, [Parameter("index", Int()),]));
+            methods.Add(Method(
+                "Cartesian",
+                $"Cgal_Point{dimension}_Cartesian",
+                Scalar("double"),
+                false,
+                [Parameter("index", Scalar("int")),]));
         }
 
-        if (ids.Contains("point-3-x"))
+        foreach (var (upper, lower) in axes)
         {
-            methods.Add(Method("X", "Cgal_Point3_X", ConstReference(Double()), false, []));
+            if (ids.Contains($"{prefix}-{lower}"))
+            {
+                methods.Add(Method(upper, $"Cgal_Point{dimension}_{upper}", ConstReference(Scalar("double")), false, []));
+            }
         }
 
-        if (ids.Contains("point-3-y"))
-        {
-            methods.Add(Method("Y", "Cgal_Point3_Y", ConstReference(Double()), false, []));
-        }
-
-        if (ids.Contains("point-3-z"))
-        {
-            methods.Add(Method("Z", "Cgal_Point3_Z", ConstReference(Double()), false, []));
-        }
-
-        record.MethodModels = Array.AsReadOnly(methods.ToArray());
-        return record;
+        return CreateRecord($"Point_{dimension}", dimension * 8L, 8, fields, methods);
     }
 
     private static RecordModel? CreateSegment2(HashSet<string> ids, RecordModel? point2)
@@ -328,23 +285,15 @@ internal static class CgalSemanticCatalog
         }
 
         var pointType = RecordType(point2);
-        var record = CreateRecord("Segment_2", 32, 8);
-        record.FieldModels =
-        [
-            Field("StorageSource", null, 0, pointType, 16, 8),
-            Field("StorageTarget", null, 16, pointType, 16, 8),
-        ];
         var methods = new List<MethodModel>();
         if (ids.Contains("segment-2-constructor"))
         {
-            methods.Add(Constructor(
-                "Cgal_Segment2_Create",
-                [Parameter("source", pointType), Parameter("target", pointType),]));
+            methods.Add(Constructor("Cgal_Segment2_Create", [Parameter("source", pointType), Parameter("target", pointType),]));
         }
 
         if (ids.Contains("segment-2-squared-length"))
         {
-            methods.Add(Method("SquaredLength", "Cgal_Segment2_SquaredLength", Double(), false, []));
+            methods.Add(Method("SquaredLength", "Cgal_Segment2_SquaredLength", Scalar("double"), false, []));
         }
 
         if (ids.Contains("segment-2-source"))
@@ -357,8 +306,12 @@ internal static class CgalSemanticCatalog
             methods.Add(Method("Target", "Cgal_Segment2_Target", ConstReference(pointType), false, []));
         }
 
-        record.MethodModels = Array.AsReadOnly(methods.ToArray());
-        return record;
+        return CreateRecord(
+            "Segment_2",
+            32,
+            8,
+            [Field("StorageSource", null, 0, pointType, 16, 8), Field("StorageTarget", null, 16, pointType, 16, 8),],
+            methods);
     }
 
     private static RecordModel? CreateIntersection(
@@ -371,17 +324,18 @@ internal static class CgalSemanticCatalog
             return null;
         }
 
-        var record = CreateRecord("Segment_2_Intersection_Transport", 40, 8);
-        record.FieldModels =
-        [
-            Field("StorageTag", "Tag", 0, Int(), 4, 4),
-            Field("StorageAX", "AX", 8, Double()),
-            Field("StorageAY", "AY", 16, Double()),
-            Field("StorageBX", "BX", 24, Double()),
-            Field("StorageBY", "BY", 32, Double()),
-        ];
-        record.MethodModels = [];
-        return record;
+        return CreateRecord(
+            "Segment_2_Intersection_Transport",
+            40,
+            8,
+            [
+                Field("StorageTag", "Tag", 0, Scalar("int"), 4, 4),
+                Field("StorageAX", "AX", 8, Scalar("double")),
+                Field("StorageAY", "AY", 16, Scalar("double")),
+                Field("StorageBX", "BX", 24, Scalar("double")),
+                Field("StorageBY", "BY", 32, Scalar("double")),
+            ],
+            []);
     }
 
     private static RecordModel? CreateKernel(
@@ -392,51 +346,47 @@ internal static class CgalSemanticCatalog
         RecordModel? intersection)
     {
         var methods = new List<MethodModel>();
-        if (ids.Contains("squared-distance-2") && point2 is not null)
+        AddBinaryKernelMethod(
+            methods, ids.Contains("squared-distance-2"), point2, "SquaredDistance", "Cgal_Point2_SquaredDistance", Scalar("double"));
+        AddBinaryKernelMethod(
+            methods, ids.Contains("squared-distance-3"), point3, "SquaredDistance", "Cgal_Point3_SquaredDistance", Scalar("double"));
+        if (intersection is not null)
         {
-            var type = RecordType(point2);
-            methods.Add(Method(
-                "SquaredDistance",
-                "Cgal_Point2_SquaredDistance",
-                Double(),
-                true,
-                [Parameter("left", type), Parameter("right", type),]));
-        }
-
-        if (ids.Contains("squared-distance-3") && point3 is not null)
-        {
-            var type = RecordType(point3);
-            methods.Add(Method(
-                "SquaredDistance",
-                "Cgal_Point3_SquaredDistance",
-                Double(),
-                true,
-                [Parameter("left", type), Parameter("right", type),]));
-        }
-
-        if (ids.Contains("intersection-segment-2") && segment2 is not null && intersection is not null)
-        {
-            var type = RecordType(segment2);
-            methods.Add(Method(
+            AddBinaryKernelMethod(
+                methods,
+                ids.Contains("intersection-segment-2"),
+                segment2,
                 "Intersect",
                 "Cgal_Segment2_Intersection",
-                RecordType(intersection),
-                true,
-                [Parameter("left", type), Parameter("right", type),]));
+                RecordType(intersection));
         }
 
-        if (methods.Count == 0)
-        {
-            return null;
-        }
-
-        var record = CreateRecord("Kernel_API", 1, 1);
-        record.FieldModels = [];
-        record.MethodModels = Array.AsReadOnly(methods.ToArray());
-        return record;
+        return methods.Count == 0 ? null : CreateRecord("Kernel_API", 1, 1, [], methods);
     }
 
-    private static RecordModel CreateRecord(string name, long size, long alignment)
+    private static void AddBinaryKernelMethod(
+        List<MethodModel> methods,
+        bool include,
+        RecordModel? operand,
+        string name,
+        string export,
+        TypeModel result)
+    {
+        if (!include || operand is null)
+        {
+            return;
+        }
+
+        var type = RecordType(operand);
+        methods.Add(Method(name, export, result, true, [Parameter("left", type), Parameter("right", type),]));
+    }
+
+    private static RecordModel CreateRecord(
+        string name,
+        long size,
+        long alignment,
+        IReadOnlyList<FieldModel> fields,
+        IReadOnlyList<MethodModel> methods)
     {
         return new()
         {
@@ -455,8 +405,8 @@ internal static class CgalSemanticCatalog
             Size = size,
             Alignment = alignment,
             ObjectKind = NativeObjectKind.Value,
-            FieldModels = [],
-            MethodModels = [],
+            FieldModels = fields,
+            MethodModels = Array.AsReadOnly(methods.ToArray()),
         };
     }
 
@@ -491,7 +441,7 @@ internal static class CgalSemanticCatalog
             NoExceptions = true,
             IsConst = false,
             IsStatic = false,
-            ReturnType = Void(),
+            ReturnType = Scalar("void"),
             MethodName = "Create",
             Type = MethodModelType.NEW,
             Parameters = parameters,
@@ -528,21 +478,6 @@ internal static class CgalSemanticCatalog
             Name = name,
             Type = type,
         };
-    }
-
-    private static TypeModel Double()
-    {
-        return Scalar("double");
-    }
-
-    private static TypeModel Int()
-    {
-        return Scalar("int");
-    }
-
-    private static TypeModel Void()
-    {
-        return Scalar("void");
     }
 
     private static TypeModel Scalar(string name)
