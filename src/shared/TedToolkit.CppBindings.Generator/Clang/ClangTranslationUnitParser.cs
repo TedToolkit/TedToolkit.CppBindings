@@ -40,15 +40,14 @@ public static class ClangTranslationUnitParser
         ArgumentNullException.ThrowIfNull(content);
         using var unsaved = CXUnsavedFile.Create(fileName, content);
         var index = CXIndex.Create();
+        TranslationUnit? unit = null;
         try
         {
             var rawUnit = CXTranslationUnit.Parse(index, fileName, commandLineArgs, [unsaved,], flags);
-            var unit = TranslationUnit.GetOrCreate(rawUnit);
+            unit = TranslationUnit.GetOrCreate(rawUnit);
             var errors = CollectDiagnostics(rawUnit, logger);
             if (errors.Count > 0)
             {
-                unit.Dispose();
-                index.Dispose();
                 throw new InvalidOperationException(
                     errorPrefix + Environment.NewLine + string.Join(Environment.NewLine, errors));
             }
@@ -57,6 +56,7 @@ public static class ClangTranslationUnitParser
         }
         catch
         {
+            unit?.Dispose();
             index.Dispose();
             throw;
         }
