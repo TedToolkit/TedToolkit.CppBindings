@@ -7,6 +7,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 using ClangSharp;
 using ClangSharp.Interop;
@@ -25,7 +26,7 @@ namespace TedToolkit.CppBindings.Occt.Generator;
 /// <summary>
 /// Parses the OCCT headers into a translation unit and feeds declarations into the shared Clang model builder.
 /// </summary>
-public sealed class OcctParseModule : Module<bool>
+public sealed partial class OcctParseModule : Module<bool>
 {
     private const string RelayFileName = "main.cpp";
 
@@ -117,9 +118,11 @@ public sealed class OcctParseModule : Module<bool>
             foreach (var definition in declarations
                          .Select(static declaration => declaration.Definition)
                          .OfType<CXXRecordDecl>()
-                         .Where(definition => IsDeclaredBelow(definition.Handle, occtIncludeRoot)
-                                              && HasConcreteLayout(definition)
-                                              && IsPubliclyNameable(definition))
+                         .Where(definition => definition.Handle.IsDeclaredBelow(occtIncludeRoot, ".hxx")
+                                              && definition.HasConcreteLayout()
+                                              && definition.Handle.IsPubliclyNameable(
+                                                  definition.Name,
+                                                  definition.TypeForDecl.AsString))
                          .DistinctBy(static definition => definition.CanonicalDecl.Handle))
             {
                 _addRecord(definition);
@@ -127,8 +130,10 @@ public sealed class OcctParseModule : Module<bool>
 
             foreach (var enumDeclaration in parsed.Unit.TranslationUnitDecl.CursorChildren
                          .OfType<EnumDecl>()
-                         .Where(declaration => IsDeclaredBelow(declaration.Handle, occtIncludeRoot)
-                                               && IsPubliclyNameable(declaration)))
+                         .Where(declaration => declaration.Handle.IsDeclaredBelow(occtIncludeRoot, ".hxx")
+                                               && declaration.Handle.IsPubliclyNameable(
+                                                   declaration.Name,
+                                                   declaration.TypeForDecl.AsString)))
             {
                 _addEnum(enumDeclaration);
             }
@@ -170,39 +175,6 @@ public sealed class OcctParseModule : Module<bool>
             "-I" + _vcpkgEnvironment.GetOcctIncludeFolder(triplet),
             "-I" + _vcpkgEnvironment.GetIncludeFolder(triplet),
         };
-    }
-
-    private static bool IsDeclaredBelow(CXCursor declaration, string root)
-    {
-        clang.getCursorLocation(declaration).GetFileLocation(out var file, out _, out _, out _);
-        var path = file.Name.CString;
-        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-               && path.Length > root.Length
-               && (path[root.Length] is '\\' or '/')
-               && path.EndsWith(".hxx", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool HasConcreteLayout(CXXRecordDecl declaration)
-    {
-        var type = clang.getCanonicalType(declaration.TypeForDecl.Handle);
-        return clang.Type_getSizeOf(type) >= 0;
-    }
-
-    private static bool IsPubliclyNameable(CXXRecordDecl declaration)
-    {
-        var parentKind = clang.getCursorSemanticParent(declaration.Handle).kind;
-        return parentKind is CXCursorKind.CXCursor_TranslationUnit or CXCursorKind.CXCursor_Namespace
-               && !string.IsNullOrWhiteSpace(declaration.Name)
-               && !declaration.TypeForDecl.AsString.Contains("(unnamed", StringComparison.Ordinal);
-    }
-
-    private static bool IsPubliclyNameable(EnumDecl declaration)
-    {
-        var parentKind = clang.getCursorSemanticParent(declaration.Handle).kind;
-        return parentKind is CXCursorKind.CXCursor_TranslationUnit or CXCursorKind.CXCursor_Namespace
-               && !string.IsNullOrWhiteSpace(declaration.Name)
-               && !declaration.TypeForDecl.AsString.Contains("(unnamed", StringComparison.Ordinal)
-               && !declaration.TypeForDecl.AsString.Contains("(anonymous", StringComparison.Ordinal);
     }
 
     private string GetAllPublicHeaderContent(string triplet)
@@ -263,38 +235,18 @@ public sealed class OcctParseModule : Module<bool>
         var dependencies = new List<string>();
         foreach (var line in File.ReadLines(path))
         {
-            var trimmed = line.TrimStart();
-            if (!trimmed.StartsWith("#include", StringComparison.Ordinal))
+            var match = OcctIncludeRegex().Match(line);
+            if (match.Success)
             {
-                continue;
-            }
-
-            var start = trimmed.IndexOfAny(['<', '"',]);
-            if (start < 0)
-            {
-                continue;
-            }
-
-            var terminator = trimmed[start] is '<' ? '>' : '"';
-            var end = trimmed.IndexOf(terminator, start + 1, StringComparison.Ordinal);
-            if (end > start)
-            {
-                var dependency = trimmed[(start + 1)..end];
-                if (IsOcctIncludeFile(dependency))
-                {
-                    dependencies.Add(dependency);
-                }
+                dependencies.Add(match.Groups["header"].Value);
             }
         }
 
         return dependencies;
     }
 
-    private static bool IsOcctIncludeFile(string path)
-    {
-        return path.EndsWith(".hxx", StringComparison.Ordinal)
-               || path.EndsWith(".pxx", StringComparison.Ordinal)
-               || path.EndsWith(".lxx", StringComparison.Ordinal)
-               || path.EndsWith(".gxx", StringComparison.Ordinal);
-    }
+    [GeneratedRegex(
+        @"^\s*#include\s*(?:<(?<header>[^>]+\.(?:hxx|pxx|lxx|gxx))>|""(?<header>[^""]+\.(?:hxx|pxx|lxx|gxx))"")",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex OcctIncludeRegex();
 }

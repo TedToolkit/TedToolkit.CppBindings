@@ -82,6 +82,12 @@ public static class BindingCMakeProjectEmitter
         var builder = new StringBuilder();
         _ = builder.Append("cmake_minimum_required(VERSION ").Append(definition.MinimumVersion).Append(")\n")
             .Append("project(").Append(definition.ProjectName).Append(" LANGUAGES CXX)\n\n");
+        if (definition.RecordCompilerIdentity)
+        {
+            _ = builder.Append("file(WRITE \"${CMAKE_BINARY_DIR}/compiler-identity.txt\"\n")
+                .Append("    \"${CMAKE_CXX_COMPILER_ID}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_CXX_COMPILER}\")\n\n");
+        }
+
         foreach (var package in definition.Packages.OrderBy(static value => value.Name, StringComparer.Ordinal))
         {
             ValidateFact(package.Name, nameof(definition));

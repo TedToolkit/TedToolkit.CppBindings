@@ -5,8 +5,8 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.RegularExpressions;
 
 using TedToolkit.CppBindings.Generator;
 using TedToolkit.CppBindings.Occt.Generator.Services.Interfaces;
@@ -17,7 +17,7 @@ namespace TedToolkit.CppBindings.Occt.Generator.Services;
 /// <summary>
 /// Provides access to the local vcpkg installation and OCCT header metadata.
 /// </summary>
-internal sealed class VcpkgEnvironment : IVcpkgEnvironment
+internal sealed partial class VcpkgEnvironment : IVcpkgEnvironment
 {
     private const string InstalledFolderName = "installed";
 
@@ -75,7 +75,7 @@ internal sealed class VcpkgEnvironment : IVcpkgEnvironment
         for (var index = 0; index < declarations.Count; index++)
         {
             var targetStem = declarations[index]?.FileName;
-            if (!IsValidHeaderStem(targetStem))
+            if (targetStem is null || !HeaderStemRegex().IsMatch(targetStem))
             {
                 var displayValue = targetStem is null ? "<null>" : $"\"{targetStem}\"";
                 throw new InvalidOperationException(
@@ -100,31 +100,6 @@ internal sealed class VcpkgEnvironment : IVcpkgEnvironment
         return Task.FromResult(builder.ToString());
     }
 
-    private static bool IsValidHeaderStem([NotNullWhen(true)] string? value)
-    {
-        if (string.IsNullOrEmpty(value) || !IsAsciiIdentifierStart(value[0]))
-        {
-            return false;
-        }
-
-        for (var index = 1; index < value.Length; index++)
-        {
-            if (!IsAsciiIdentifierPart(value[index]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool IsAsciiIdentifierStart(char value)
-    {
-        return value is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_';
-    }
-
-    private static bool IsAsciiIdentifierPart(char value)
-    {
-        return IsAsciiIdentifierStart(value) || value is >= '0' and <= '9';
-    }
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex HeaderStemRegex();
 }

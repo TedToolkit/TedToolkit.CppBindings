@@ -6,7 +6,6 @@
 // -----------------------------------------------------------------------
 
 using ClangSharp;
-using ClangSharp.Interop;
 
 using TedToolkit.RoslynHelper.Syntaxes;
 
@@ -36,8 +35,7 @@ public sealed class IntrusiveHandleTypeRule(
         var terminal = GetTerminalType(type);
         var record = terminal.AsCXXRecordDecl;
         if ((record?.Definition ?? record) is not ClassTemplateSpecializationDecl specialization
-            || !IsHandleSpecialization(specialization)
-            || !TryGetElementType(specialization, out var elementType))
+            || !specialization.TryGetHandleElementType(_prefixes, out var elementType))
         {
             result = null!;
             return false;
@@ -70,36 +68,5 @@ public sealed class IntrusiveHandleTypeRule(
         }
 
         return current;
-    }
-
-    private bool IsHandleSpecialization(ClassTemplateSpecializationDecl record)
-    {
-        var spelling = record.TypeForDecl.AsString;
-        foreach (var prefix in _prefixes)
-        {
-            if (spelling.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool TryGetElementType(
-        ClassTemplateSpecializationDecl specialization,
-        out ClangSharp.Type elementType)
-    {
-        foreach (var argument in specialization.TemplateArgs)
-        {
-            if (argument.Kind is CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
-            {
-                elementType = argument.AsType;
-                return true;
-            }
-        }
-
-        elementType = null!;
-        return false;
     }
 }

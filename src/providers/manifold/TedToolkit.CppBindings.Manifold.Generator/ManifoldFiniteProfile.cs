@@ -161,10 +161,16 @@ internal static class ManifoldFiniteProfile
 
     internal static BindingNativeProject CreateNativeProject(ManifoldProfile profile, Version? nativeLibraryVersion)
     {
-        return new(
-            "CMakeLists.txt",
-            (sources, writer, token) => writer.WriteAsync(
-                RenderCMake(profile.NativeLibraryBaseName, sources, nativeLibraryVersion).AsMemory(), token));
+        return BindingCMakeProjectEmitter.CreateNativeProject(new(
+            "TedToolkitCppBindingsManifold",
+            profile.NativeLibraryBaseName,
+            20,
+            [new("manifold", "CONFIG REQUIRED", nativeLibraryVersion),],
+            compileOptions: ["$<$<CXX_COMPILER_ID:MSVC>:/MP1>",],
+            linkLibraries: ["manifold::manifold",])
+        {
+            RecordCompilerIdentity = true,
+        });
     }
 
     private const string NativePreamble = """
@@ -252,27 +258,4 @@ internal static class ManifoldFiniteProfile
         if (triangleIndexCount != 0)
             std::copy(mesh.triVerts.begin(), mesh.triVerts.end(), indexPointer);
         """;
-
-    private static string RenderCMake(
-        string libraryBaseName,
-        IReadOnlyList<string> sources,
-        Version? nativeLibraryVersion)
-    {
-        var sourceList = string.Join(" ", sources);
-        var versionRequirement = nativeLibraryVersion is null ? "" : $" {nativeLibraryVersion} EXACT";
-        return $$"""
-                 cmake_minimum_required(VERSION 3.28)
-                 project(TedToolkitCppBindingsManifold LANGUAGES CXX)
-
-                 file(WRITE "${CMAKE_BINARY_DIR}/compiler-identity.txt"
-                     "${CMAKE_CXX_COMPILER_ID}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_CXX_COMPILER}")
-
-                 find_package(manifold{{versionRequirement}} CONFIG REQUIRED)
-
-                 add_library({{libraryBaseName}} SHARED {{sourceList}})
-                 target_compile_features({{libraryBaseName}} PRIVATE cxx_std_20)
-                 target_compile_options({{libraryBaseName}} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/MP1>)
-                 target_link_libraries({{libraryBaseName}} PRIVATE manifold::manifold)
-                 """;
-    }
 }

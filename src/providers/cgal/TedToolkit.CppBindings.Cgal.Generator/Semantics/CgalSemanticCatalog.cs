@@ -20,77 +20,80 @@ internal static class CgalSemanticCatalog
 {
     private const string Namespace = "TedToolkit::CppBindings::Cgal";
 
-    private static readonly Dictionary<string, ArtifactSpec> Artifacts =
-        new(StringComparer.Ordinal)
-        {
-            ["point-2"] = new("Point_2", null),
-            ["point-2-cartesian"] = new("Point_2.Cartesian", "Cgal_Point2_Cartesian"),
-            ["point-2-constructor"] = new("Point_2.Create", "Cgal_Point2_Create"),
-            ["point-2-x"] = new("Point_2.X", "Cgal_Point2_X"),
-            ["point-2-y"] = new("Point_2.Y", "Cgal_Point2_Y"),
-            ["point-3"] = new("Point_3", null),
-            ["point-3-cartesian"] = new("Point_3.Cartesian", "Cgal_Point3_Cartesian"),
-            ["point-3-constructor"] = new("Point_3.Create", "Cgal_Point3_Create"),
-            ["point-3-x"] = new("Point_3.X", "Cgal_Point3_X"),
-            ["point-3-y"] = new("Point_3.Y", "Cgal_Point3_Y"),
-            ["point-3-z"] = new("Point_3.Z", "Cgal_Point3_Z"),
-            ["segment-2"] = new("Segment_2", null),
-            ["segment-2-constructor"] = new("Segment_2.Create", "Cgal_Segment2_Create"),
-            ["segment-2-source"] = new("Segment_2.Source", "Cgal_Segment2_Source"),
-            ["segment-2-target"] = new("Segment_2.Target", "Cgal_Segment2_Target"),
-            ["segment-2-squared-length"] = new("Segment_2.SquaredLength", "Cgal_Segment2_SquaredLength"),
-            ["squared-distance-2"] = new("Kernel_API.SquaredDistance(Point_2,Point_2)", "Cgal_Point2_SquaredDistance"),
-            ["squared-distance-3"] = new("Kernel_API.SquaredDistance(Point_3,Point_3)", "Cgal_Point3_SquaredDistance"),
-            ["intersection-segment-2"] = new("Kernel_API.Intersect", "Cgal_Segment2_Intersection"),
-        };
+    private static readonly Dictionary<string, DeclarationSpec> Specs = new(StringComparer.Ordinal)
+    {
+        ["point-2"] = new("Point_2", null, "Kernel::Point_2", "CGAL/Point_2.h"),
+        ["point-2-cartesian"] = new(
+            "Point_2.Cartesian", "Cgal_Point2_Cartesian", "Kernel::Point_2::cartesian(int) const", "CGAL/Point_2.h"),
+        ["point-2-constructor"] = new(
+            "Point_2.Create", "Cgal_Point2_Create", "Kernel::Point_2(double,double)", "CGAL/Point_2.h"),
+        ["point-2-x"] = new("Point_2.X", "Cgal_Point2_X", "Kernel::Point_2::x() const", "CGAL/Point_2.h"),
+        ["point-2-y"] = new("Point_2.Y", "Cgal_Point2_Y", "Kernel::Point_2::y() const", "CGAL/Point_2.h"),
+        ["point-3"] = new("Point_3", null, "Kernel::Point_3", "CGAL/Point_3.h"),
+        ["point-3-cartesian"] = new(
+            "Point_3.Cartesian", "Cgal_Point3_Cartesian", "Kernel::Point_3::cartesian(int) const", "CGAL/Point_3.h"),
+        ["point-3-constructor"] = new(
+            "Point_3.Create", "Cgal_Point3_Create", "Kernel::Point_3(double,double,double)", "CGAL/Point_3.h"),
+        ["point-3-x"] = new("Point_3.X", "Cgal_Point3_X", "Kernel::Point_3::x() const", "CGAL/Point_3.h"),
+        ["point-3-y"] = new("Point_3.Y", "Cgal_Point3_Y", "Kernel::Point_3::y() const", "CGAL/Point_3.h"),
+        ["point-3-z"] = new("Point_3.Z", "Cgal_Point3_Z", "Kernel::Point_3::z() const", "CGAL/Point_3.h"),
+        ["segment-2"] = new("Segment_2", null, "Kernel::Segment_2", "CGAL/Segment_2.h"),
+        ["segment-2-constructor"] = new(
+            "Segment_2.Create",
+            "Cgal_Segment2_Create",
+            "Kernel::Segment_2(Kernel::Point_2,Kernel::Point_2)",
+            "CGAL/Segment_2.h"),
+        ["segment-2-source"] = new(
+            "Segment_2.Source", "Cgal_Segment2_Source", "Kernel::Segment_2::source() const", "CGAL/Segment_2.h"),
+        ["segment-2-target"] = new(
+            "Segment_2.Target", "Cgal_Segment2_Target", "Kernel::Segment_2::target() const", "CGAL/Segment_2.h"),
+        ["segment-2-squared-length"] = new(
+            "Segment_2.SquaredLength",
+            "Cgal_Segment2_SquaredLength",
+            "Kernel::Segment_2::squared_length() const",
+            "CGAL/Segment_2.h"),
+        ["squared-distance-2"] = new(
+            "Kernel_API.SquaredDistance(Point_2,Point_2)",
+            "Cgal_Point2_SquaredDistance",
+            "CGAL::squared_distance(Kernel::Point_2,Kernel::Point_2)",
+            "CGAL/squared_distance_2.h"),
+        ["squared-distance-3"] = new(
+            "Kernel_API.SquaredDistance(Point_3,Point_3)",
+            "Cgal_Point3_SquaredDistance",
+            "CGAL::squared_distance(Kernel::Point_3,Kernel::Point_3)",
+            "CGAL/squared_distance_3.h"),
+        ["intersection-segment-2"] = new(
+            "Kernel_API.Intersect",
+            "Cgal_Segment2_Intersection",
+            "CGAL::intersection(Kernel::Segment_2,Kernel::Segment_2)",
+            "CGAL/intersections.h"),
+    };
 
-    private static readonly ReadOnlyDictionary<string, string> ExpectedNativeSignatures =
-        new(new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["point-2"] = "Kernel::Point_2",
-            ["point-2-cartesian"] = "Kernel::Point_2::cartesian(int) const",
-            ["point-2-constructor"] = "Kernel::Point_2(double,double)",
-            ["point-2-x"] = "Kernel::Point_2::x() const",
-            ["point-2-y"] = "Kernel::Point_2::y() const",
-            ["point-3"] = "Kernel::Point_3",
-            ["point-3-cartesian"] = "Kernel::Point_3::cartesian(int) const",
-            ["point-3-constructor"] = "Kernel::Point_3(double,double,double)",
-            ["point-3-x"] = "Kernel::Point_3::x() const",
-            ["point-3-y"] = "Kernel::Point_3::y() const",
-            ["point-3-z"] = "Kernel::Point_3::z() const",
-            ["segment-2"] = "Kernel::Segment_2",
-            ["segment-2-constructor"] = "Kernel::Segment_2(Kernel::Point_2,Kernel::Point_2)",
-            ["segment-2-source"] = "Kernel::Segment_2::source() const",
-            ["segment-2-target"] = "Kernel::Segment_2::target() const",
-            ["segment-2-squared-length"] = "Kernel::Segment_2::squared_length() const",
-            ["squared-distance-2"] = "CGAL::squared_distance(Kernel::Point_2,Kernel::Point_2)",
-            ["squared-distance-3"] = "CGAL::squared_distance(Kernel::Point_3,Kernel::Point_3)",
-            ["intersection-segment-2"] = "CGAL::intersection(Kernel::Segment_2,Kernel::Segment_2)",
-        });
-
-    private static readonly ReadOnlyDictionary<string, string> ExpectedNativeHeaders =
-        new(new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["point-2"] = "CGAL/Point_2.h",
-            ["point-2-cartesian"] = "CGAL/Point_2.h",
-            ["point-2-constructor"] = "CGAL/Point_2.h",
-            ["point-2-x"] = "CGAL/Point_2.h",
-            ["point-2-y"] = "CGAL/Point_2.h",
-            ["point-3"] = "CGAL/Point_3.h",
-            ["point-3-cartesian"] = "CGAL/Point_3.h",
-            ["point-3-constructor"] = "CGAL/Point_3.h",
-            ["point-3-x"] = "CGAL/Point_3.h",
-            ["point-3-y"] = "CGAL/Point_3.h",
-            ["point-3-z"] = "CGAL/Point_3.h",
-            ["segment-2"] = "CGAL/Segment_2.h",
-            ["segment-2-constructor"] = "CGAL/Segment_2.h",
-            ["segment-2-source"] = "CGAL/Segment_2.h",
-            ["segment-2-target"] = "CGAL/Segment_2.h",
-            ["segment-2-squared-length"] = "CGAL/Segment_2.h",
-            ["squared-distance-2"] = "CGAL/squared_distance_2.h",
-            ["squared-distance-3"] = "CGAL/squared_distance_3.h",
-            ["intersection-segment-2"] = "CGAL/intersections.h",
-        });
+    private static readonly (string Id, string Probe)[] CompilerProbes =
+    [
+        ("point-2", "using Point2 = Kernel::Point_2;"),
+        ("point-3", "using Point3 = Kernel::Point_3;"),
+        ("segment-2", "using Segment2 = Kernel::Segment_2;"),
+        ("point-2", "static_assert(sizeof(Point2) == 16 && alignof(Point2) == 8);"),
+        ("point-2-constructor", "static_assert(std::is_constructible_v<Point2, double, double>);"),
+        ("point-2-cartesian", "static_assert(requires(const Point2& value) { value.cartesian(0); });"),
+        ("point-2-x", ConstRefAssert("Point2", "x")),
+        ("point-2-y", ConstRefAssert("Point2", "y")),
+        ("point-3", "static_assert(sizeof(Point3) == 24 && alignof(Point3) == 8);"),
+        ("point-3-constructor", "static_assert(std::is_constructible_v<Point3, double, double, double>);"),
+        ("point-3-cartesian", "static_assert(requires(const Point3& value) { value.cartesian(0); });"),
+        ("point-3-x", ConstRefAssert("Point3", "x")),
+        ("point-3-y", ConstRefAssert("Point3", "y")),
+        ("point-3-z", ConstRefAssert("Point3", "z")),
+        ("segment-2", "static_assert(sizeof(Segment2) == 32 && alignof(Segment2) == 8);"),
+        ("segment-2-constructor", "static_assert(std::is_constructible_v<Segment2, Point2, Point2>);"),
+        ("segment-2-source", ConstRefAssert("Segment2", "source")),
+        ("segment-2-target", ConstRefAssert("Segment2", "target")),
+        ("segment-2-squared-length", "static_assert(requires(const Segment2& value) { value.squared_length(); });"),
+        ("squared-distance-2", "static_assert(requires(const Point2& a, const Point2& b) { CGAL::squared_distance(a, b); });"),
+        ("squared-distance-3", "static_assert(requires(const Point3& a, const Point3& b) { CGAL::squared_distance(a, b); });"),
+        ("intersection-segment-2", "static_assert(requires(const Segment2& a, const Segment2& b) { CGAL::intersection(a, b); });"),
+    ];
 
     /// <summary>
     /// Reports whether the provider can project one discovered declaration identity.
@@ -99,7 +102,7 @@ internal static class CgalSemanticCatalog
     /// <returns><see langword="true"/> when a Shared model projection exists.</returns>
     internal static bool IsSupported(string declarationId)
     {
-        return Artifacts.ContainsKey(declarationId);
+        return Specs.ContainsKey(declarationId);
     }
 
     /// <summary>
@@ -113,74 +116,32 @@ internal static class CgalSemanticCatalog
         var ids = profile.Declarations.Select(static item => item.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var declaration in profile.Declarations.Where(static item => IsSupported(item.Id)))
         {
-            if (!ExpectedNativeSignatures.TryGetValue(declaration.Id, out var expected)
-                || !ExpectedNativeHeaders.TryGetValue(declaration.Id, out var expectedHeader)
-                || !string.Equals(declaration.NativeSignature, expected, StringComparison.Ordinal)
-                || !string.Equals(declaration.Header, expectedHeader, StringComparison.Ordinal))
+            if (!Specs.TryGetValue(declaration.Id, out var spec)
+                || !string.Equals(declaration.NativeSignature, spec.NativeSignature, StringComparison.Ordinal)
+                || !string.Equals(declaration.Header, spec.Header, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
                     $"Supported declaration '{declaration.Id}' does not match its compiler-proved closed signature.");
             }
         }
 
-        var lines = new List<string>()
-        {
+        string[] lines =
+        [
             "#include <concepts>",
             "#include <type_traits>",
             "#include <utility>",
             "namespace TedToolkit_Cgal_Profile_Probe {",
             $"using Kernel = {profile.KernelAlias};",
-        };
-        Add(lines, ids.Contains("point-2"), "using Point2 = Kernel::Point_2;");
-        Add(lines, ids.Contains("point-3"), "using Point3 = Kernel::Point_3;");
-        Add(lines, ids.Contains("segment-2"), "using Segment2 = Kernel::Segment_2;");
-        Add(lines, ids.Contains("point-2"), "static_assert(sizeof(Point2) == 16 && alignof(Point2) == 8);");
-        Add(lines, ids.Contains("point-2-constructor"),
-            "static_assert(std::is_constructible_v<Point2, double, double>);");
-        Add(lines, ids.Contains("point-2-cartesian"),
-            "static_assert(requires(const Point2& value) { value.cartesian(0); });");
-        Add(lines, ids.Contains("point-2-x"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Point2&>().x())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Point2&>().x())>>);");
-        Add(lines, ids.Contains("point-2-y"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Point2&>().y())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Point2&>().y())>>);");
-        Add(lines, ids.Contains("point-3"), "static_assert(sizeof(Point3) == 24 && alignof(Point3) == 8);");
-        Add(lines, ids.Contains("point-3-constructor"),
-            "static_assert(std::is_constructible_v<Point3, double, double, double>);");
-        Add(lines, ids.Contains("point-3-cartesian"),
-            "static_assert(requires(const Point3& value) { value.cartesian(0); });");
-        Add(lines, ids.Contains("point-3-x"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Point3&>().x())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Point3&>().x())>>);");
-        Add(lines, ids.Contains("point-3-y"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Point3&>().y())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Point3&>().y())>>);");
-        Add(lines, ids.Contains("point-3-z"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Point3&>().z())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Point3&>().z())>>);");
-        Add(lines, ids.Contains("segment-2"), "static_assert(sizeof(Segment2) == 32 && alignof(Segment2) == 8);");
-        Add(lines, ids.Contains("segment-2-constructor"),
-            "static_assert(std::is_constructible_v<Segment2, Point2, Point2>);");
-        Add(lines, ids.Contains("segment-2-source"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Segment2&>().source())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Segment2&>().source())>>);");
-        Add(lines, ids.Contains("segment-2-target"),
-            "static_assert(std::is_lvalue_reference_v<decltype(std::declval<const Segment2&>().target())> && std::is_const_v<std::remove_reference_t<decltype(std::declval<const Segment2&>().target())>>);");
-        Add(lines, ids.Contains("segment-2-squared-length"),
-            "static_assert(requires(const Segment2& value) { value.squared_length(); });");
-        Add(lines, ids.Contains("squared-distance-2"),
-            "static_assert(requires(const Point2& a, const Point2& b) { CGAL::squared_distance(a, b); });");
-        Add(lines, ids.Contains("squared-distance-3"),
-            "static_assert(requires(const Point3& a, const Point3& b) { CGAL::squared_distance(a, b); });");
-        Add(lines, ids.Contains("intersection-segment-2"),
-            "static_assert(requires(const Segment2& a, const Segment2& b) { CGAL::intersection(a, b); });");
-        lines.Add("}");
+            .. CompilerProbes.Where(probe => ids.Contains(probe.Id)).Select(static probe => probe.Probe),
+            "}",
+        ];
         return string.Join("\n", lines);
     }
 
-    private static void Add(List<string> lines, bool condition, string value)
+    private static string ConstRefAssert(string type, string member)
     {
-        if (!condition)
-        {
-            return;
-        }
-
-        lines.Add(value);
+        var expr = $"decltype(std::declval<const {type}&>().{member}())";
+        return $"static_assert(std::is_lvalue_reference_v<{expr}> && std::is_const_v<std::remove_reference_t<{expr}>>);";
     }
 
     /// <summary>
@@ -236,22 +197,22 @@ internal static class CgalSemanticCatalog
         return Array.AsReadOnly(admitted.OrderBy(static item => item.Id, StringComparer.Ordinal)
             .Select(item =>
             {
-                var artifact = Artifacts[item.Id];
-                var separator = artifact.Symbol.IndexOf('.', StringComparison.Ordinal);
-                var record = separator < 0 ? artifact.Symbol : artifact.Symbol[..separator];
+                var spec = Specs[item.Id];
+                var separator = spec.Symbol.IndexOf('.', StringComparison.Ordinal);
+                var record = separator < 0 ? spec.Symbol : spec.Symbol[..separator];
                 var path = suffix == ".g.cs"
                     ? record + suffix
-                    : GetNativeArtifactPath(record, suffix, artifact);
+                    : GetNativeArtifactPath(record, suffix, spec);
                 var symbol = useNativeSymbol
-                    ? artifact.NativeExport ?? "struct " + artifact.Symbol
-                    : artifact.Symbol;
+                    ? spec.NativeExport ?? "struct " + spec.Symbol
+                    : spec.Symbol;
                 return new CgalArtifactInventoryEntry(item.Id, path, symbol);
             }).ToArray());
     }
 
-    private static string GetNativeArtifactPath(string record, string suffix, ArtifactSpec artifact)
+    private static string GetNativeArtifactPath(string record, string suffix, DeclarationSpec spec)
     {
-        return artifact.NativeExport is null
+        return spec.NativeExport is null
             ? "CgalProfileAdapter.hpp"
             : $"{Namespace.Replace("::", "_", StringComparison.Ordinal)}_{record}{suffix}";
     }
@@ -622,5 +583,9 @@ internal static class CgalSemanticCatalog
         };
     }
 
-    private sealed record ArtifactSpec(string Symbol, string? NativeExport);
+    private sealed record DeclarationSpec(
+        string Symbol,
+        string? NativeExport,
+        string NativeSignature,
+        string Header);
 }

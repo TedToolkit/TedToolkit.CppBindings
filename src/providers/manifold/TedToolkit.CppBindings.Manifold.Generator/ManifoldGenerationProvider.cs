@@ -45,7 +45,8 @@ public sealed class ManifoldGenerationProvider : SemanticGenerationProvider
     /// <param name="vcpkgRoot">The vcpkg root that supplies the locked Manifold package.</param>
     /// <param name="triplet">The installed target triplet.</param>
     public ManifoldGenerationProvider(in DirectoryPath vcpkgRoot, string triplet)
-        : base(ManifoldSemanticProfile.Create())
+        : base(BindingSemanticProfiles.CreateFinite(
+            closedTemplateRejectionReason: "The Manifold profile admits only closed templates."))
     {
         ArgumentNullException.ThrowIfNull(vcpkgRoot.FullName, nameof(vcpkgRoot));
         _vcpkgRoot = vcpkgRoot.GetFullPath();
@@ -88,7 +89,7 @@ public sealed class ManifoldGenerationProvider : SemanticGenerationProvider
         in CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ValidateNativeLibraryVersion(nativeLibraryVersion);
+        ValidateLockedVersion(nativeLibraryVersion, Profile.ManifoldVersion, "Manifold", Profile.ProfileId);
         var sourceInventory = VcpkgHeaderInventory.ResolveLocked(
             _vcpkgRoot / "installed", Profile.Triplet, "Manifold", Profile.ManifoldVersion,
             [ManifoldHeader, MeshHeader,]);
@@ -102,30 +103,30 @@ public sealed class ManifoldGenerationProvider : SemanticGenerationProvider
         }).ToArray();
         BindingSourceDefinition[] managedSources =
         [
-            JsonSource("admitted-inventory.json", Admitted.Select(static value => new
+            BindingSourceDefinition.FromJson("admitted-inventory.json", Admitted.Select(static value => new
             {
                 id = value,
                 disposition = "admitted",
             })),
-            JsonSource("candidate-inventory.json", sourceDeclarations),
-            JsonSource("layout-inventory.json", new[]
+            BindingSourceDefinition.FromJson("candidate-inventory.json", sourceDeclarations),
+            BindingSourceDefinition.FromJson("layout-inventory.json", new[]
             {
                 new { id = "ManifoldAdapter", size = 8, alignment = 8, proof = "compiler-static-assert" },
             }),
-            JsonSource("managed-inventory.json", Admitted),
-            JsonSource("ownership-inventory.json", new[]
+            BindingSourceDefinition.FromJson("managed-inventory.json", Admitted),
+            BindingSourceDefinition.FromJson("ownership-inventory.json", new[]
             {
                 new { id = "Manifold", ownership = "Owned", nativeStorage = "ManifoldAdapter" },
                 new { id = "ManifoldMeshData", ownership = "managed-arrays", nativeStorage = "none" },
             }),
-            JsonSource("profile-manifest.json", Profile),
-            JsonSource("source-declaration-inventory.json", sourceDeclarations),
-            JsonSource("source-inventory.json", sourceInventory.Select(static item => new
+            BindingSourceDefinition.FromJson("profile-manifest.json", Profile),
+            BindingSourceDefinition.FromJson("source-declaration-inventory.json", sourceDeclarations),
+            BindingSourceDefinition.FromJson("source-inventory.json", sourceInventory.Select(static item => new
             {
                 header = item.Header,
                 disposition = item.Disposition,
             })),
-            JsonSource("toolchain-inventory.json", new
+            BindingSourceDefinition.FromJson("toolchain-inventory.json", new
             {
                 Profile.ManifoldVersion,
                 Profile.Triplet,
@@ -133,7 +134,7 @@ public sealed class ManifoldGenerationProvider : SemanticGenerationProvider
                 Profile.CMake,
                 Profile.Msvc,
             }),
-            JsonSource("unsupported-inventory.json", new[]
+            BindingSourceDefinition.FromJson("unsupported-inventory.json", new[]
             {
                 new { id = "callbacks", reason = "callbacks-outside-finite-profile" },
                 new { id = "optional-mesh-properties", reason = "optional-properties-outside-finite-profile" },
@@ -141,39 +142,24 @@ public sealed class ManifoldGenerationProvider : SemanticGenerationProvider
             }),
         ];
         var finiteApi = ManifoldFiniteProfile.Create(Profile);
-        BindingSourceDefinition[] nativeSources =
-        [
-            JsonSource("native-inventory.json", finiteApi.NativeExportOrder),
-        ];
         return Task.FromResult(new BindingProviderModel(
             [],
             [ManifoldFiniteProfile.CreateOperationEnum(Profile),],
-            ManifoldSemanticProfile.CreateEmissionProfile(),
+            new()
+            {
+                CSharpNamespace = "TedToolkit.CppBindings.Manifold",
+                ManagedNativeErrorProjection = "global::TedToolkit.CppBindings.Manifold.NativeErrorProjection",
+                NativeErrorClearExport = "Manifold_NativeError_Clear",
+                NativePreamble = "// <auto-generated />\n",
+                NativeErrorPreamble = "",
+                NativeErrorSetter = "SetError",
+            },
             managedSources,
-            nativeSources,
+            [BindingSourceDefinition.FromJson("native-inventory.json", finiteApi.NativeExportOrder),],
             [],
-            ManifoldSemanticProfile.ManagedSourceStem,
-            ManifoldSemanticProfile.NativeSourceStem,
+            BindingSemanticProfiles.ManagedSourceStem,
+            BindingSemanticProfiles.NativeSourceStem,
             ManifoldFiniteProfile.CreateNativeProject(Profile, nativeLibraryVersion),
             [finiteApi,]));
-    }
-
-    private void ValidateNativeLibraryVersion(Version? requestedVersion)
-    {
-        if (requestedVersion is null
-            || (Version.TryParse(Profile.ManifoldVersion, out var profileVersion)
-                && requestedVersion == profileVersion))
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            $"Requested Manifold {requestedVersion} does not match finite profile '{Profile.ProfileId}' "
-            + $"version {Profile.ManifoldVersion}.");
-    }
-
-    private static BindingSourceDefinition JsonSource(string path, object value)
-    {
-        return BindingSourceDefinition.FromJson(path, value);
     }
 }

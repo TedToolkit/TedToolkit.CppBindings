@@ -111,6 +111,27 @@ internal sealed class SharedFrontendTests
         await Assert.That(BindingCMakeProjectEmitter.QuoteArgument("a]=]b", normalizePathSeparators: false))
             .IsEqualTo("[==[a]=]b]==]");
 
+        var cmakeWithIdentity = BindingCMakeProjectEmitter.CreateNativeProject(new(
+            "DemoProj",
+            "demo_lib",
+            20,
+            [new("demo", "CONFIG REQUIRED", new Version(1, 2, 3)),],
+            linkLibraries: ["demo::demo",]) { RecordCompilerIdentity = true, });
+        var cmakeWriter = new StringWriter();
+        await using (cmakeWriter.ConfigureAwait(false))
+        {
+            await cmakeWithIdentity.RenderAsync(["Demo.cpp",], cmakeWriter, CancellationToken.None)
+                .ConfigureAwait(false);
+            var rendered = cmakeWriter.ToString();
+            await Assert.That(rendered).Contains("compiler-identity.txt");
+            await Assert.That(rendered).Contains("find_package(demo 1.2.3 EXACT CONFIG REQUIRED)");
+        }
+
+        await Assert.That(ClangTypeExtensions.IsSupportedBuiltinKind(CXTypeKind.CXType_Int)).IsTrue();
+        await Assert.That(ClangTypeExtensions.IsSupportedBuiltinKind(CXTypeKind.CXType_LongDouble)).IsFalse();
+        await Assert.That(ClangCursorExtensions.MatchesPrefix("demo::handle<Foo>", ["demo::handle<",])).IsTrue();
+        await Assert.That(ClangCursorExtensions.MatchesPrefix("other::handle<Foo>", ["demo::handle<",])).IsFalse();
+
         await Assert.That(VcpkgTripletResolver.SelectBestTriplet(
                 ["arm64-osx", "x64-windows",],
                 OSPlatform.Windows,

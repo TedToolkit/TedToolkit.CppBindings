@@ -110,6 +110,30 @@ public static class ClangTypeExtensions
     }
 
     /// <summary>
+    /// Returns whether a Clang type kind is supported by managed builtin projection.
+    /// </summary>
+    /// <param name="kind">The Clang type kind.</param>
+    /// <returns><see langword="false"/> for unsupported exotic or dependent type kinds; otherwise <see langword="true"/>.</returns>
+    public static bool IsSupportedBuiltinKind(CXTypeKind kind)
+    {
+        return kind is not (CXTypeKind.CXType_LongDouble
+            or CXTypeKind.CXType_Overload
+            or CXTypeKind.CXType_Dependent
+            or CXTypeKind.CXType_ObjCId
+            or CXTypeKind.CXType_ObjCClass
+            or CXTypeKind.CXType_ObjCSel
+            or CXTypeKind.CXType_Float128
+            or CXTypeKind.CXType_ShortAccum
+            or CXTypeKind.CXType_Accum
+            or CXTypeKind.CXType_LongAccum
+            or CXTypeKind.CXType_UShortAccum
+            or CXTypeKind.CXType_UAccum
+            or CXTypeKind.CXType_ULongAccum
+            or CXTypeKind.CXType_BFloat16
+            or CXTypeKind.CXType_Ibm128);
+    }
+
+    /// <summary>
     /// Converts a Clang builtin type into its projected C# data type.
     /// </summary>
     /// <param name="builtinType">The builtin type to convert.</param>
@@ -143,21 +167,7 @@ public static class ClangTypeExtensions
             CXTypeKind.CXType_Double => DataType.Double,
             CXTypeKind.CXType_Float16 or CXTypeKind.CXType_Half => DataType.FromType<Half>(),
             CXTypeKind.CXType_NullPtr => DataType.FromType<nint>(),
-            CXTypeKind.CXType_LongDouble
-                or CXTypeKind.CXType_Overload
-                or CXTypeKind.CXType_Dependent
-                or CXTypeKind.CXType_ObjCId
-                or CXTypeKind.CXType_ObjCClass
-                or CXTypeKind.CXType_ObjCSel
-                or CXTypeKind.CXType_Float128
-                or CXTypeKind.CXType_ShortAccum
-                or CXTypeKind.CXType_Accum
-                or CXTypeKind.CXType_LongAccum
-                or CXTypeKind.CXType_UShortAccum
-                or CXTypeKind.CXType_UAccum
-                or CXTypeKind.CXType_ULongAccum
-                or CXTypeKind.CXType_BFloat16
-                or CXTypeKind.CXType_Ibm128
+            var kind when !IsSupportedBuiltinKind(kind)
                 => throw new NotSupportedException(
                     $"Unsupported builtin type ({builtinType.AsString}, {builtinType.Kind})"),
             _ => throw new NotSupportedException($"Unknown builtin type ({builtinType.AsString}, {builtinType.Kind})"),

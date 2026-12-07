@@ -34,7 +34,7 @@ public sealed class ClangTypeResolver(IEnumerable<IClangTypeRule> typeRules)
         var transport = TypeTransportModel.FromClang(type, out var terminalType);
         type = type.CanonicalType;
 
-        if (TryGetEnumDecl(terminalType, out var enumDecl)
+        if (terminalType.TryGetEnumDecl(out var enumDecl)
             && transport.Indirections.Count is 0)
         {
             return Complete(new()
@@ -171,16 +171,5 @@ public sealed class ClangTypeResolver(IEnumerable<IClangTypeRule> typeRules)
         }
 
         return result;
-    }
-
-    private static bool TryGetEnumDecl(ClangSharp.Type type, [NotNullWhen(true)] out EnumDecl? enumDecl)
-    {
-        enumDecl = type switch
-        {
-            EnumType enumType => enumType.Decl,
-            _ => type.AsTagDecl as EnumDecl,
-        };
-
-        return enumDecl is not null;
     }
 }

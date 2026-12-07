@@ -5,7 +5,6 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -423,7 +422,7 @@ public sealed class ClangRecordModelBuilder(
             }
 
             if (argumentType is not null
-                && TryGetEnumDecl(argumentType, out var argumentEnum)
+                && argumentType.TryGetEnumDecl(out var argumentEnum)
                 && !IsPubliclyAccessible(argumentEnum))
             {
                 return false;
@@ -435,33 +434,11 @@ public sealed class ClangRecordModelBuilder(
 
     private static bool IsPubliclyAccessibleTemplate(CXCursor cursor)
     {
-        if (cursor.kind is CXCursorKind.CXCursor_NoDeclFound
+        return cursor.kind is not (CXCursorKind.CXCursor_NoDeclFound
             or CXCursorKind.CXCursor_InvalidFile
             or CXCursorKind.CXCursor_NotImplemented
             or CXCursorKind.CXCursor_InvalidCode)
-        {
-            return false;
-        }
-
-        while (true)
-        {
-            var parent = GetAccessScopeParent(cursor);
-            if (parent.kind is CXCursorKind.CXCursor_TranslationUnit or CXCursorKind.CXCursor_Namespace)
-            {
-                return true;
-            }
-
-            if (parent.kind is not (CXCursorKind.CXCursor_StructDecl
-                or CXCursorKind.CXCursor_ClassDecl
-                or CXCursorKind.CXCursor_ClassTemplate
-                or CXCursorKind.CXCursor_ClassTemplatePartialSpecialization)
-                || !HasPublicAccess(cursor))
-            {
-                return false;
-            }
-
-            cursor = parent;
-        }
+            && cursor.HasPublicAccessChain();
     }
 
     private static bool IsClosedTemplateSpecialization(CXXRecordDecl record)
@@ -518,30 +495,10 @@ public sealed class ClangRecordModelBuilder(
         }
 
         if (string.IsNullOrWhiteSpace(record.Name)
-            || record.TypeForDecl.AsString.Contains("(unnamed", StringComparison.Ordinal))
+            || record.TypeForDecl.AsString.Contains("(unnamed", StringComparison.Ordinal)
+            || !record.Handle.HasPublicAccessChain())
         {
             return false;
-        }
-
-        var cursor = record.Handle;
-        while (true)
-        {
-            var parent = GetAccessScopeParent(cursor);
-            if (parent.kind is CXCursorKind.CXCursor_TranslationUnit or CXCursorKind.CXCursor_Namespace)
-            {
-                break;
-            }
-
-            if (parent.kind is not (CXCursorKind.CXCursor_StructDecl
-                or CXCursorKind.CXCursor_ClassDecl
-                or CXCursorKind.CXCursor_ClassTemplate
-                or CXCursorKind.CXCursor_ClassTemplatePartialSpecialization)
-                || !HasPublicAccess(cursor))
-            {
-                return false;
-            }
-
-            cursor = parent;
         }
 
         if (record is not ClassTemplateSpecializationDecl specialization)
@@ -564,7 +521,7 @@ public sealed class ClangRecordModelBuilder(
             }
 
             if (argumentType is not null
-                && TryGetEnumDecl(argumentType, out var argumentEnum)
+                && argumentType.TryGetEnumDecl(out var argumentEnum)
                 && !IsPubliclyAccessible(argumentEnum))
             {
                 return false;
@@ -576,54 +533,9 @@ public sealed class ClangRecordModelBuilder(
 
     private static bool IsPubliclyAccessible(EnumDecl declaration)
     {
-        if (string.IsNullOrWhiteSpace(declaration.Name)
-            || IsAnonymousTypeName(declaration.TypeForDecl.AsString))
-        {
-            return false;
-        }
-
-        var cursor = declaration.Handle;
-        while (true)
-        {
-            var parent = GetAccessScopeParent(cursor);
-            if (parent.kind is CXCursorKind.CXCursor_TranslationUnit or CXCursorKind.CXCursor_Namespace)
-            {
-                return true;
-            }
-
-            if (parent.kind is not (CXCursorKind.CXCursor_StructDecl
-                or CXCursorKind.CXCursor_ClassDecl
-                or CXCursorKind.CXCursor_ClassTemplate
-                or CXCursorKind.CXCursor_ClassTemplatePartialSpecialization)
-                || !HasPublicAccess(cursor))
-            {
-                return false;
-            }
-
-            cursor = parent;
-        }
-    }
-
-    private static CXCursor GetAccessScopeParent(CXCursor cursor)
-    {
-        var parent = clang.getCursorSemanticParent(cursor);
-        while (parent.kind is CXCursorKind.CXCursor_LinkageSpec)
-        {
-            parent = clang.getCursorSemanticParent(parent);
-        }
-
-        return parent;
-    }
-
-    private static bool HasPublicAccess(CXCursor cursor)
-    {
-        if (clang.getCXXAccessSpecifier(cursor) is CX_CXXAccessSpecifier.CX_CXXPublic)
-        {
-            return true;
-        }
-
-        var template = clang.getSpecializedCursorTemplate(cursor);
-        return clang.getCXXAccessSpecifier(template) is CX_CXXAccessSpecifier.CX_CXXPublic;
+        return !string.IsNullOrWhiteSpace(declaration.Name)
+            && !IsAnonymousTypeName(declaration.TypeForDecl.AsString)
+            && declaration.Handle.HasPublicAccessChain();
     }
 
     private static bool DerivesFromType(
@@ -737,7 +649,7 @@ public sealed class ClangRecordModelBuilder(
                 break;
         }
 
-        if (TryGetEnumDecl(type, out var enumDecl))
+        if (type.TryGetEnumDecl(out var enumDecl))
         {
             AddHeader(enumDecl, headers, visitedDecls);
             return;
@@ -851,17 +763,6 @@ public sealed class ClangRecordModelBuilder(
         {
             return string.Equals(Path.GetDirectoryName(path), includeRoot, StringComparison.Ordinal);
         }
-    }
-
-    private static bool TryGetEnumDecl(ClangSharp.Type type, [NotNullWhen(true)] out EnumDecl? enumDecl)
-    {
-        enumDecl = type switch
-        {
-            EnumType enumType => enumType.Decl,
-            _ => type.AsTagDecl as EnumDecl,
-        };
-
-        return enumDecl is not null;
     }
 
     private MethodModel ToModel(CXXMethodDecl method)
@@ -1074,28 +975,10 @@ public sealed class ClangRecordModelBuilder(
 
         for (var parameterCount = requiredCount; parameterCount < method.Parameters.Count; parameterCount++)
         {
-            yield return new()
-            {
-                DescriptionItems = method.DescriptionItems,
-                ReturnTypeDescriptionItems = method.ReturnTypeDescriptionItems,
-                NativeDefaultArguments = method.Parameters
-                    .Skip(parameterCount)
-                    .Select(static parameter => parameter.CppDefaultValue!)
-                    .ToArray(),
-                OverloadPriority = method.Parameters.Count,
-                NativeExportName = method.NativeExportName,
-                NativeMethodName = method.NativeMethodName,
-                NoExceptions = method.NoExceptions,
-                IsConst = method.IsConst,
-                IsVolatile = method.IsVolatile,
-                RefQualifier = method.RefQualifier,
-                IsStatic = method.IsStatic,
-                ReturnType = method.ReturnType,
-                ReturnSelf = method.ReturnSelf,
-                MethodName = method.MethodName,
-                Type = method.Type,
-                Parameters = method.Parameters.Take(parameterCount).ToArray(),
-            };
+            yield return CloneMethod(
+                method,
+                method.Parameters.Take(parameterCount).ToArray(),
+                method.Parameters.Skip(parameterCount).Select(static parameter => parameter.CppDefaultValue!).ToArray());
         }
     }
 
@@ -1105,29 +988,34 @@ public sealed class ClangRecordModelBuilder(
         var selected = candidates
             .OrderByDescending(static method => method.OverloadPriority)
             .First();
-        if (candidates.Length > 1 || selected.NativeDefaultArguments.Count is 0)
-        {
-            return selected;
-        }
+        return candidates.Length > 1 || selected.NativeDefaultArguments.Count is 0
+            ? selected
+            : CloneMethod(selected, selected.Parameters, []);
+    }
 
+    private static MethodModel CloneMethod(
+        MethodModel source,
+        IReadOnlyList<ParameterModel> parameters,
+        IReadOnlyList<string> nativeDefaultArguments)
+    {
         return new()
         {
-            DescriptionItems = selected.DescriptionItems,
-            ReturnTypeDescriptionItems = selected.ReturnTypeDescriptionItems,
-            NativeDefaultArguments = [],
-            OverloadPriority = selected.OverloadPriority,
-            NativeExportName = selected.NativeExportName,
-            NativeMethodName = selected.NativeMethodName,
-            NoExceptions = selected.NoExceptions,
-            IsConst = selected.IsConst,
-            IsVolatile = selected.IsVolatile,
-            RefQualifier = selected.RefQualifier,
-            IsStatic = selected.IsStatic,
-            ReturnType = selected.ReturnType,
-            ReturnSelf = selected.ReturnSelf,
-            MethodName = selected.MethodName,
-            Type = selected.Type,
-            Parameters = selected.Parameters,
+            DescriptionItems = source.DescriptionItems,
+            ReturnTypeDescriptionItems = source.ReturnTypeDescriptionItems,
+            NativeDefaultArguments = nativeDefaultArguments,
+            OverloadPriority = source.OverloadPriority,
+            NativeExportName = source.NativeExportName,
+            NativeMethodName = source.NativeMethodName,
+            NoExceptions = source.NoExceptions,
+            IsConst = source.IsConst,
+            IsVolatile = source.IsVolatile,
+            RefQualifier = source.RefQualifier,
+            IsStatic = source.IsStatic,
+            ReturnType = source.ReturnType,
+            ReturnSelf = source.ReturnSelf,
+            MethodName = source.MethodName,
+            Type = source.Type,
+            Parameters = parameters,
         };
     }
 
@@ -1344,21 +1232,7 @@ public sealed class ClangRecordModelBuilder(
             return false;
         }
 
-        if (addingType.Kind is CXTypeKind.CXType_LongDouble
-            or CXTypeKind.CXType_Overload
-            or CXTypeKind.CXType_Dependent
-            or CXTypeKind.CXType_ObjCId
-            or CXTypeKind.CXType_ObjCClass
-            or CXTypeKind.CXType_ObjCSel
-            or CXTypeKind.CXType_Float128
-            or CXTypeKind.CXType_ShortAccum
-            or CXTypeKind.CXType_Accum
-            or CXTypeKind.CXType_LongAccum
-            or CXTypeKind.CXType_UShortAccum
-            or CXTypeKind.CXType_UAccum
-            or CXTypeKind.CXType_ULongAccum
-            or CXTypeKind.CXType_BFloat16
-            or CXTypeKind.CXType_Ibm128)
+        if (!ClangTypeExtensions.IsSupportedBuiltinKind(addingType.Kind))
         {
             return false;
         }
@@ -1368,7 +1242,7 @@ public sealed class ClangRecordModelBuilder(
             return true;
         }
 
-        if (TryGetEnumDecl(addingType, out var enumDeclaration))
+        if (addingType.TryGetEnumDecl(out var enumDeclaration))
         {
             return IsPubliclyAccessible(enumDeclaration);
         }
@@ -1535,34 +1409,14 @@ public sealed class ClangRecordModelBuilder(
             return record;
         }
 
-        foreach (var templateArgument in classTemplateSpecializationDecl.TemplateArgs)
-        {
-            if (templateArgument.Kind is not CXTemplateArgumentKind.CXTemplateArgumentKind_Type)
-            {
-                continue;
-            }
-
-            if (templateArgument.AsType.AsCXXRecordDecl?.Definition is { } innerRecord)
-            {
-                return innerRecord;
-            }
-        }
-
-        return null;
+        return classTemplateSpecializationDecl.TryGetHandleElementType(_policy.IntrusiveHandlePrefixes, out var elementType)
+            ? elementType.AsCXXRecordDecl?.Definition
+            : null;
     }
 
     private bool IsHandleSpecialization(ClassTemplateSpecializationDecl record)
     {
-        var spelling = record.TypeForDecl.AsString;
-        foreach (var prefix in _policy.IntrusiveHandlePrefixes)
-        {
-            if (spelling.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return ClangCursorExtensions.MatchesPrefix(record.TypeForDecl.AsString, _policy.IntrusiveHandlePrefixes);
     }
 
     private static EnumModel CreateEnumModel(EnumDecl enumDecl)
