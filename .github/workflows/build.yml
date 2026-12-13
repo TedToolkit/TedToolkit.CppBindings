@@ -389,22 +389,19 @@ jobs:
     concurrency:
       group: cppbindings-release-pr
     steps:
-      - name: Keep a draft release PR open
+      - name: Verify the release candidate is current
+        id: candidate
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.ahead_by')
           verified_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development" --jq '.object.sha')
-          if [[ "$verified_head" != "$GITHUB_SHA" ]]; then
-            exit 0
+          if [[ "$verified_head" == "$GITHUB_SHA" && "$ahead" -gt 0 ]]; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
           fi
-          open_pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head development --base main \
-            --json number --jq '.[0].number // empty')
-          ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...development" --jq '.ahead_by')
-          if [[ -z "$open_pr" && "$ahead" -gt 0 ]]; then
-            gh pr create --repo "$GITHUB_REPOSITORY" --draft --head development --base main \
-              --title "🔖 Release" --body "Verified Windows x64, Linux x64, and macOS Arm64 packages from $GITHUB_SHA."
-          fi
+      - uses: TedToolkit/TedToolkit/.github/actions/maintain-release-pr@b45c29c681eecdec42d23c3324e474a78f1902d9
+        if: steps.candidate.outputs.eligible == 'true'
 
   publish:
     needs: [release-inputs, release-check]
