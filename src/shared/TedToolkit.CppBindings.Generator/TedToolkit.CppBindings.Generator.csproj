@@ -15,6 +15,7 @@
     <PackageReference Include="libClangSharp.runtime.osx-arm64" />
     <PackageReference Include="libClangSharp.runtime.win-x64" />
     <PackageReference Include="ModularPipelines" />
+    <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <PackageReference Include="TedToolkit.RoslynHelper" />
     <PackageReference Include="TedToolkit.FileSystem" />
