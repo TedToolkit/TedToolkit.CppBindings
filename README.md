@@ -276,6 +276,5 @@ reported as skipped when the required installation is unavailable.
 
 ## License
 
-This project is licensed under LGPL-3.0. See [COPYING](COPYING) and
-[COPYING.LESSER](COPYING.LESSER). OCCT, CGAL, GMP, MPFR, and other dependencies retain their
+This project is licensed under the [MIT License](LICENSE). OCCT, CGAL, GMP, MPFR, and other dependencies retain their
 respective licenses. FCL, libccd, Eigen, and Octomap retain their respective licenses.

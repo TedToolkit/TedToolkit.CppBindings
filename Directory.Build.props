@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project>
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -11,5 +11,6 @@
     <!-- Preserve native path handling and filesystem link checks while updating FileSystem. -->
     <NoWarn>$(NoWarn);TTFS003</NoWarn>
     <PackageProjectUrl>https://github.com/TedToolkit/TedToolkit.CppBindings</PackageProjectUrl>
+    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == ''">MIT</PackageLicenseExpression>
   </PropertyGroup>
 </Project>

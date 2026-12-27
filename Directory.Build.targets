@@ -1,0 +1,26 @@
+<Project>
+  <Target Name="_OverrideTedToolkitStyleCopLicense" BeforeTargets="BeforeCompile">
+    <ItemGroup>
+      <_TedToolkitStyleCop Include="@(AdditionalFiles)" Condition="'%(Filename)%(Extension)' == 'stylecop.json'" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_TedToolkitStyleCop)' != ''">
+      <_TedToolkitStyleCopSource>%(_TedToolkitStyleCop.FullPath)</_TedToolkitStyleCopSource>
+      <_TedToolkitStyleCopText>$([System.IO.File]::ReadAllText('$(_TedToolkitStyleCopSource)'))</_TedToolkitStyleCopText>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_TedToolkitStyleCopText)' != '' and $(_TedToolkitStyleCopText.Contains('LGPL-3.0'))">
+      <_TedToolkitMitStyleCopPath>$(IntermediateOutputPath)stylecop.json</_TedToolkitMitStyleCopPath>
+      <_TedToolkitMitStyleCopText>$(_TedToolkitStyleCopText.Replace('"licenseName": "LGPL-3.0"', '"licenseName": "MIT"').Replace('"licenseFile": "COPYING, COPYING.LESSER"', '"licenseFile": "LICENSE"'))</_TedToolkitMitStyleCopText>
+    </PropertyGroup>
+    <MakeDir Condition="'$(_TedToolkitMitStyleCopPath)' != ''" Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile Condition="'$(_TedToolkitMitStyleCopPath)' != ''"
+                      File="$(_TedToolkitMitStyleCopPath)"
+                      Lines="$([MSBuild]::Escape($(_TedToolkitMitStyleCopText)))"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true"
+                      Encoding="UTF-8" />
+    <ItemGroup Condition="'$(_TedToolkitMitStyleCopPath)' != ''">
+      <AdditionalFiles Remove="@(_TedToolkitStyleCop)" />
+      <AdditionalFiles Include="$(_TedToolkitMitStyleCopPath)" Visible="false" />
+    </ItemGroup>
+  </Target>
+</Project>
