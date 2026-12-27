@@ -1,6 +1,0 @@
-<Project>
-  <ItemGroup>
-    <AdditionalFiles Remove="@(AdditionalFiles->WithMetadataValue('Link', 'stylecop.json'))" />
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)stylecop.json" Link="stylecop.json" Visible="false" />
-  </ItemGroup>
-</Project>
