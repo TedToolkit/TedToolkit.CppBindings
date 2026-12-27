@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------
 // <copyright file="WindowsToolchainCompatibilityTests.cs" company="TedToolkit">
 // Copyright (c) TedToolkit. All rights reserved.
-// See COPYING, COPYING.LESSER file in the project root for full license information.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
 // -----------------------------------------------------------------------
 
 using ClangSharp.Interop;
