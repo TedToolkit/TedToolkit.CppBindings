@@ -5,6 +5,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Provider-neutral C++ binding generation stages, source publication, and Windows loading support.</Description>
+    <PackageTags>cpp;interop;bindings;generator;codegen</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ClangSharp" />

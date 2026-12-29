@@ -5,7 +5,8 @@
 
   <PropertyGroup>
     <Title>TedToolkit C++ Bindings OCCT Generator</Title>
-    <Description>Generate exact-layout managed and native OCCT bindings through the reusable C++ bindings platform.</Description>
+    <Description>Exact-layout managed and native Open CASCADE Technology (OCCT) binding generator built on TedToolkit.CppBindings.</Description>
+    <PackageTags>cpp;occt;opencascade;cad;interop;bindings;generator</PackageTags>
     <TargetFramework>net11.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

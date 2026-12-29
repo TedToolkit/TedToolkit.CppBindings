@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Cgal</RootNamespace>
     <Title>TedToolkit CGAL macOS Arm64 bindings</Title>
     <Description>Generated CGAL bindings and their native libraries for macOS Arm64.</Description>
+    <PackageTags>cpp;cgal;geometry;interop;bindings;macos</PackageTags>
     <BindingsProvider>cgal</BindingsProvider>
     <BindingsRuntimeIdentifier>osx-arm64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_cgal</BindingsLibraryName>

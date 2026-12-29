@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Smlib</RootNamespace>
     <Title>TedToolkit SMLib macOS Arm64 bindings</Title>
     <Description>Generated SMLib bindings and their native libraries for macOS Arm64.</Description>
+    <PackageTags>cpp;smlib;cad;brep;interop;bindings;macos</PackageTags>
     <BindingsProvider>smlib</BindingsProvider>
     <BindingsRuntimeIdentifier>osx-arm64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_smlib</BindingsLibraryName>

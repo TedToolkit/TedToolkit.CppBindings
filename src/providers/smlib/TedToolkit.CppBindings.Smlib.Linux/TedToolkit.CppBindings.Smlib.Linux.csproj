@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Smlib</RootNamespace>
     <Title>TedToolkit SMLib Linux x64 bindings</Title>
     <Description>Generated SMLib bindings and their native libraries for Linux x64.</Description>
+    <PackageTags>cpp;smlib;cad;brep;interop;bindings;linux</PackageTags>
     <BindingsProvider>smlib</BindingsProvider>
     <BindingsRuntimeIdentifier>linux-x64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_smlib</BindingsLibraryName>

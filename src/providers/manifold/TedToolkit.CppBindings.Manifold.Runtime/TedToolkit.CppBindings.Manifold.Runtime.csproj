@@ -6,6 +6,7 @@
   <PropertyGroup>
     <Title>Manifold bindings Runtime</Title>
     <Description>Manifold native diagnostic ownership and exception contracts.</Description>
+    <PackageTags>cpp;manifold;mesh;geometry;interop;bindings;runtime</PackageTags>
     <RootNamespace>TedToolkit.CppBindings.Manifold</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
