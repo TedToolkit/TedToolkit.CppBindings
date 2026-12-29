@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Manifold</RootNamespace>
     <Title>TedToolkit Manifold Linux x64 bindings</Title>
     <Description>Generated Manifold bindings and their native libraries for Linux x64.</Description>
+    <PackageTags>cpp;manifold;mesh;geometry;interop;bindings;linux</PackageTags>
     <BindingsProvider>manifold</BindingsProvider>
     <BindingsRuntimeIdentifier>linux-x64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_manifold</BindingsLibraryName>

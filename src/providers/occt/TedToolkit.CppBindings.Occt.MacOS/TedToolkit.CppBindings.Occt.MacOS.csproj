@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Occt</RootNamespace>
     <Title>TedToolkit OCCT macOS Arm64 bindings</Title>
     <Description>Generated OCCT bindings and their native libraries for macOS Arm64.</Description>
+    <PackageTags>cpp;occt;opencascade;cad;interop;bindings;macos</PackageTags>
     <BindingsProvider>occt</BindingsProvider>
     <BindingsRuntimeIdentifier>osx-arm64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_occt</BindingsLibraryName>

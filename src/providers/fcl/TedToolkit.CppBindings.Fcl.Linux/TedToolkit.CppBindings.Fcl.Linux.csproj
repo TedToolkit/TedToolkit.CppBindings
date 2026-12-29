@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Fcl</RootNamespace>
     <Title>TedToolkit FCL Linux x64 bindings</Title>
     <Description>Generated FCL bindings and their native libraries for Linux x64.</Description>
+    <PackageTags>cpp;fcl;collision;interop;bindings;linux</PackageTags>
     <BindingsProvider>fcl</BindingsProvider>
     <BindingsRuntimeIdentifier>linux-x64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_fcl</BindingsLibraryName>

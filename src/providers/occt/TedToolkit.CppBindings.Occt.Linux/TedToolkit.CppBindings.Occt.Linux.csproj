@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Occt</RootNamespace>
     <Title>TedToolkit OCCT Linux x64 bindings</Title>
     <Description>Generated OCCT bindings and their native libraries for Linux x64.</Description>
+    <PackageTags>cpp;occt;opencascade;cad;interop;bindings;linux</PackageTags>
     <BindingsProvider>occt</BindingsProvider>
     <BindingsRuntimeIdentifier>linux-x64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_occt</BindingsLibraryName>

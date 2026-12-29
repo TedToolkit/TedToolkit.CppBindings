@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Fcl</RootNamespace>
     <Title>TedToolkit FCL macOS Arm64 bindings</Title>
     <Description>Generated FCL bindings and their native libraries for macOS Arm64.</Description>
+    <PackageTags>cpp;fcl;collision;interop;bindings;macos</PackageTags>
     <BindingsProvider>fcl</BindingsProvider>
     <BindingsRuntimeIdentifier>osx-arm64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_fcl</BindingsLibraryName>

@@ -5,7 +5,8 @@
 
   <PropertyGroup>
     <Title>TedToolkit C++ Bindings CGAL Generator</Title>
-    <Description>Generate deterministic finite-profile managed and native CGAL bindings.</Description>
+    <Description>Deterministic finite-profile managed and native CGAL binding generator built on TedToolkit.CppBindings.</Description>
+    <PackageTags>cpp;cgal;geometry;interop;bindings;generator</PackageTags>
     <TargetFramework>net11.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

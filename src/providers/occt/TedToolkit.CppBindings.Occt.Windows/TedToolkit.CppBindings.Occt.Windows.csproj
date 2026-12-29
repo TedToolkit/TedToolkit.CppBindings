@@ -11,6 +11,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Title>TedToolkit OCCT Windows bindings</Title>
     <Description>Generated OCCT bindings for the pinned Windows x64 native artifact.</Description>
+    <PackageTags>cpp;occt;opencascade;cad;interop;bindings;windows</PackageTags>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GeneratedRoot>$(MSBuildProjectDirectory)\..\..\..\..\output\generated</GeneratedRoot>
