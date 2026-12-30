@@ -13,6 +13,7 @@
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <Description>Provider-neutral diagnostics for generated C++ binding hooks and borrowed owner references.</Description>
+    <PackageTags>cpp;interop;bindings;roslyn;analyzers</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

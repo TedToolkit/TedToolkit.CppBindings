@@ -3,6 +3,7 @@
     <RootNamespace>TedToolkit.CppBindings.Manifold</RootNamespace>
     <Title>TedToolkit Manifold macOS Arm64 bindings</Title>
     <Description>Generated Manifold bindings and their native libraries for macOS Arm64.</Description>
+    <PackageTags>cpp;manifold;mesh;geometry;interop;bindings;macos</PackageTags>
     <BindingsProvider>manifold</BindingsProvider>
     <BindingsRuntimeIdentifier>osx-arm64</BindingsRuntimeIdentifier>
     <BindingsLibraryName>ted_toolkit_cpp_bindings_manifold</BindingsLibraryName>

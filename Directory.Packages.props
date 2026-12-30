@@ -15,13 +15,14 @@
     <PackageVersion Include="libClangSharp.runtime.osx-arm64" Version="$(ClangSharpNativePackageVersionRange)" />
     <PackageVersion Include="libClangSharp.runtime.win-x64" Version="$(ClangSharpNativePackageVersionRange)" />
     <PackageVersion Include="ModularPipelines" Version="3.2.8" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.0.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.13.0" />
     <PackageVersion Include="Sourcy.DotNet" Version="1.1.1" />
-    <PackageVersion Include="TedToolkit.RoslynHelper" Version="2026.11.11" />
+    <PackageVersion Include="TedToolkit.RoslynHelper" Version="2026.11.21" />
     <PackageVersion Include="TedToolkit.FileSystem" Version="2026.11.11" />
-    <PackageVersion Include="TUnit" Version="1.54.0" />
-    <PackageVersion Include="TUnit.Mocks" Version="1.54.0" />
+    <PackageVersion Include="TUnit" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Mocks" Version="1.95.10" />
     <PackageVersion Include="ZString" Version="2.6.0" />
   </ItemGroup>
 </Project>

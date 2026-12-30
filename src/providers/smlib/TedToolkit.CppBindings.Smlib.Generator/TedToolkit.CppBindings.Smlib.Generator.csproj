@@ -3,7 +3,8 @@
   <Import Project="..\..\..\..\externals\TedToolkit\props\NugetPackage.props" />
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
-    <Description>Generates the finite SMLib bindings from an official USD BRep source checkout.</Description>
+    <Description>Finite SMLib managed and native binding generator from an official USD BRep source checkout.</Description>
+    <PackageTags>cpp;smlib;cad;brep;interop;bindings;generator</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\shared\TedToolkit.CppBindings.Generator\TedToolkit.CppBindings.Generator.csproj" />

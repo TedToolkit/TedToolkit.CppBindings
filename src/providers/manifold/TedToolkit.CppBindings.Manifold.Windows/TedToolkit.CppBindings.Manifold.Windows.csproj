@@ -10,7 +10,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Title>TedToolkit Manifold Windows bindings</Title>
-    <Description>Generated finite-profile Manifold bindings for the locked Windows x64 native artifact.</Description>
+    <Description>Generated finite-profile Manifold bindings for the pinned Windows x64 native artifact.</Description>
+    <PackageTags>cpp;manifold;mesh;geometry;interop;bindings;windows</PackageTags>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GeneratedRoot>$(MSBuildProjectDirectory)\..\..\..\..\output\providers\manifold</GeneratedRoot>

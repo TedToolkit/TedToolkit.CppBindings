@@ -4,6 +4,7 @@
   <PropertyGroup>
     <Title>OCCT bindings Runtime</Title>
     <Description>OCCT intrusive ownership, borrowed handle layout, and native exception projection.</Description>
+    <PackageTags>cpp;occt;opencascade;cad;interop;bindings;runtime</PackageTags>
     <RootNamespace>TedToolkit.CppBindings.Occt</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

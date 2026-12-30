@@ -4,6 +4,7 @@
   <PropertyGroup>
     <Title>FCL bindings Runtime</Title>
     <Description>FCL native diagnostic ownership and exception contracts.</Description>
+    <PackageTags>cpp;fcl;collision;interop;bindings;runtime</PackageTags>
     <RootNamespace>TedToolkit.CppBindings.Fcl</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

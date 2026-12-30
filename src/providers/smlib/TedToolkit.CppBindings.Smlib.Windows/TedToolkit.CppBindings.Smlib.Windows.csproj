@@ -7,6 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Description>Finite SMLib bindings and their source-built native library for Windows x64.</Description>
+    <PackageTags>cpp;smlib;cad;brep;interop;bindings;windows</PackageTags>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <GeneratedRoot Condition="'$(GeneratedRoot)' == ''">$(MSBuildProjectDirectory)\..\..\..\..\output\providers\smlib</GeneratedRoot>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludeSmlibNativeAssets</TargetsForTfmSpecificContentInPackage>

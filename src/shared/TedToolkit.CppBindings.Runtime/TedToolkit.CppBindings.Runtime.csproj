@@ -6,6 +6,7 @@
   <PropertyGroup>
     <Title>C++ bindings Runtime</Title>
     <Description>Provider-neutral ownership and metadata contracts for generated C++ bindings.</Description>
+    <PackageTags>cpp;interop;bindings;runtime;native</PackageTags>
     <RootNamespace>TedToolkit.CppBindings</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
